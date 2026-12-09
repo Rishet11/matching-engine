@@ -1,2 +1,8 @@
 include(${PROJECT_SOURCE_DIR}/cmake/gtest.cmake)
 include(GoogleTest)
+
+add_executable(me_tests
+  test_types.cpp
+)
+target_link_libraries(me_tests PRIVATE me GTest::gtest_main)
+gtest_discover_tests(me_tests DISCOVERY_MODE PRE_TEST)
