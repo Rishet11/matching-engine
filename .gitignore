@@ -1,0 +1,22 @@
+# build trees
+build/
+build-*/
+cmake-build-*/
+out/
+# data and scratch (never commit market data)
+data/
+*.gz
+*.itch
+*.raw
+results/scratch/
+results/tmp/
+*.log
+# python
+__pycache__/
+*.pyc
+.venv/
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
