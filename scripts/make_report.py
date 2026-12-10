@@ -179,27 +179,71 @@ def main():
     # ------------------------------------------------------------------ ring
     ring = rows("ring_runs.csv")
     if ring:
+        def num(x):
+            try:
+                return float(x)
+            except ValueError:
+                return float("nan")
         by = defaultdict(list)
         for r in ring:
             by[(r["mode"], float(r["target_msgs_per_sec"]))].append(r)
-        body = []
         ring_sum = {}
-        for (mode, rate), rs in sorted(by.items(), key=lambda kv: (["direct", "ring_unthrottled", "ring_rate"].index(kv[0][0]), kv[0][1])):
-            g = lambda m: med([float(r[m]) for r in rs])
-            label = {"direct": "direct (no ring)", "ring_unthrottled": "ring, feeder flat-out",
-                     "ring_rate": f"ring, {rate / 1e6:g} M/s arrivals"}[mode]
-            ring_sum[f"{mode}/{rate:.0f}"] = {"achieved_msgs_per_sec": g("achieved_msgs_per_sec"), "lat_p50_ns": g("lat_p50_ns"),
-                                              "lat_p99_ns": g("lat_p99_ns"), "lat_p99.9_ns": g("lat_p99.9_ns"),
+        # --- throughput rows (no per-order timers anywhere)
+        tbody = []
+        dt = by.get(("direct_throughput", 0.0))
+        for mode, label in (("direct_throughput", "direct: one thread, engine called straight from the array"),
+                            ("ring_throughput", "through the SPSC ring: feeder flat-out on another vCPU")):
+            rs = by.get((mode, 0.0))
+            if not rs:
+                continue
+            vals = [num(r["achieved_msgs_per_sec"]) for r in rs]
+            ring_sum[mode] = {"msgs_per_sec": {"median": med(vals), "min": min(vals), "max": max(vals)}, "runs": len(vals)}
+            tbody.append([label, fnum(med(vals) / 1e6, 2), f"{fnum(min(vals) / 1e6, 1)}-{fnum(max(vals) / 1e6, 1)}", str(len(vals)),
+                          "" if not dt else f"{med(vals) / med([num(r['achieved_msgs_per_sec']) for r in dt]):.2f}x"])
+        if tbody:
+            tables["ring_throughput"] = md_table(["configuration", "M orders/s (median)", "run range (M/s)", "runs", "vs direct"], tbody)
+        # --- latency rows (fenced timer; open-loop for the ring)
+        body = []
+        for (mode, rate), rs in sorted(by.items(), key=lambda kv: (["direct_latency", "ring_rate"].index(kv[0][0]) if kv[0][0] in ("direct_latency", "ring_rate") else 9, kv[0][1])):
+            if mode not in ("direct_latency", "ring_rate"):
+                continue
+            g = lambda m: med([num(r[m]) for r in rs])
+            rng = lambda m: f"{fnum(min(num(r[m]) for r in rs))}-{fnum(max(num(r[m]) for r in rs))}"
+            sustained = sum(1 for r in rs if rate > 0 and num(r["achieved_msgs_per_sec"]) >= 0.99 * rate)
+            label = "direct (no ring): service time" if mode == "direct_latency" else f"ring, {rate / 1e6:g} M/s arrivals (open loop)"
+            ring_sum[f"{mode}/{rate:.0f}"] = {"achieved_msgs_per_sec": g("achieved_msgs_per_sec") if mode == "ring_rate" else None,
+                                              "lat_p50_ns": g("lat_p50_ns"), "lat_p90_ns": g("lat_p90_ns"), "lat_p99_ns": g("lat_p99_ns"),
+                                              "lat_p99.9_ns": g("lat_p99.9_ns"),
+                                              "lat_p99_ns_min": min(num(r["lat_p99_ns"]) for r in rs),
+                                              "lat_p99_ns_max": max(num(r["lat_p99_ns"]) for r in rs),
                                               "svc_p50_ns": g("svc_p50_ns"), "svc_p99_ns": g("svc_p99_ns"), "svc_p99.9_ns": g("svc_p99.9_ns"),
-                                              "runs": len(rs)}
-            body.append([label, fnum(g("achieved_msgs_per_sec") / 1e6, 2),
-                         fnum(g("lat_p50_ns")), fnum(g("lat_p99_ns")), fnum(g("lat_p99.9_ns")),
-                         fnum(g("svc_p50_ns")), fnum(g("svc_p99_ns")), fnum(g("svc_p99.9_ns"))])
+                                              "runs": len(rs), "runs_sustaining_target": sustained if rate > 0 else None}
+            body.append([label, (f"{sustained}/{len(rs)}" if rate > 0 else ""),
+                         fnum(g("lat_p50_ns")), fnum(g("lat_p90_ns")), fnum(g("lat_p99_ns")), rng("lat_p99_ns"), fnum(g("lat_p99.9_ns")),
+                         fnum(g("svc_p50_ns")), fnum(g("svc_p99_ns"))])
         summary["ring"] = ring_sum
-        summary["ring_meta"] = {"capacity": ring[0]["ring_capacity"], "producer_cpu": ring[0]["producer_cpu"],
-                                "consumer_cpu": ring[0]["consumer_cpu"], "tsc_offset_ns": float(ring[0]["tsc_offset_ns"]),
-                                "ping_one_way_ns": float(ring[0]["ping_one_way_ns"]), "runs": len(by[("direct", 0.0)])}
-        tables["ring"] = md_table(["configuration", "M orders/s", "latency p50 ns", "p99", "p99.9", "service p50 ns", "p99", "p99.9"], body)
+        offs = [num(r["tsc_offset_ns"]) for r in ring]
+        pings = [num(r["ping_one_way_ns"]) for r in ring]
+        summary["ring_meta"] = {"capacity": next((r["ring_capacity"] for r in ring if r["mode"] == "ring_throughput"), None),
+                                "producer_cpu": ring[0]["producer_cpu"], "consumer_cpu": ring[0]["consumer_cpu"],
+                                "tsc_offset_ns": {"median": med(offs), "min": min(offs), "max": max(offs)},
+                                "ping_one_way_ns": {"median": med(pings), "min": min(pings), "max": max(pings)},
+                                "probes": len(offs), "runs": len(by[("direct_throughput", 0.0)])}
+        tables["ring_skew"] = md_table(
+            ["cross-vCPU probe (before each of %d runs)" % len(offs), "min", "median", "max"],
+            [["TSC offset estimate, consumer minus producer (ns)", fnum(min(offs)), fnum(med(offs)), fnum(max(offs))],
+             ["one-way cache-line hand-off, half of a ping-pong round trip (ns)", fnum(min(pings)), fnum(med(pings)), fnum(max(pings))]])
+        tables["ring"] = md_table(["configuration", "runs at target", "latency p50 ns", "p90", "p99", "p99 range over runs", "p99.9",
+                                   "service p50 ns", "p99"], body)
+
+    # ------------------------------------------------------------------ vCPU hiccups (environment noise)
+    hic = rows("hiccups.csv")
+    if hic:
+        summary["hiccups"] = hic
+        tables["hiccups"] = md_table(
+            ["vCPU", "probe seconds", "stalls >= 20 us", ">= 100 us", ">= 1 ms", ">= 5 ms", "longest stall (us)", "time lost"],
+            [[r["cpu"], f"{float(r['seconds']):.0f}", r["gaps_ge_20us"], r["gaps_ge_100us"], r["gaps_ge_1ms"], r["gaps_ge_5ms"],
+              fnum(float(r["max_gap_us"])), f"{float(r['lost_fraction']) * 100:.3f} %"] for r in hic])
 
     # ------------------------------------------------------------------ ITCH
     itch = {}
@@ -237,6 +281,35 @@ def main():
                          f"{m / base:.2f}x", "" if prev is None else f"{m / prev:.2f}x"])
             prev = m
         tables["itch_ablation"] = md_table(["variant", "M msg/s (parse+book)", "ns/msg", "run range (M/s)", "vs A", "vs previous row"], body)
+    fd = [(n, itch[t]) for n, t in (("raw file (8.25 GB, page cache + disk)", "fullday_raw_E"), ("gzip file (3.52 GB, inflate with zlib)", "fullday_gz_E")) if t in itch]
+    if fd:
+        tables["itch_fullday"] = md_table(
+            ["input", "messages", "wall s", "read (+inflate) s", "parse + book s", "M msg/s wall", "M msg/s parse+book", "ns/msg parse+book", "peak live orders"],
+            [[n, fnum(j["messages"]), f"{j['seconds_total']:.1f}", f"{j['seconds_read']:.1f}", f"{j['seconds_parse_book']:.1f}",
+              f"{j['msgs_per_sec_total'] / 1e6:.2f}", f"{j['msgs_per_sec_parse_book'] / 1e6:.2f}", f"{j['ns_per_msg_parse_book']:.0f}",
+              fnum(j["peak_live_orders"])] for n, j in fd], ["l"] + ["r"] * 8)
+    if cc:
+        tables["itch_crosscheck"] = md_table(
+            ["cross-check (C++ vs independent Python)", "result"],
+            [["messages compared", fnum(int(cc["total_messages"]))],
+             ["checkpoints compared", str(cc["checkpoints_compared"])],
+             ["stock top-of-book/totals lines compared", fnum(cc["stock_lines_compared"])],
+             ["distinct stocks seen", fnum(cc["distinct_stocks"])],
+             ["snapshot mismatches", str(cc["snapshot_mismatches"])],
+             ["message types compared / count mismatches", f"{cc['message_types_compared']} / {len(cc['count_mismatches'])}"],
+             ["verdict", "MATCH" if cc["match"] else "MISMATCH"]], ["l", "r"])
+    ccf = load_json("itch/fullday_itch_crosscheck.json")
+    if ccf:
+        itch["crosscheck_fullday"] = ccf
+        tables["itch_crosscheck_fullday"] = md_table(
+            ["whole-day cross-check (C++ vs independent Python)", "result"],
+            [["messages compared", fnum(int(ccf["total_messages"]))],
+             ["checkpoints compared", str(ccf["checkpoints_compared"])],
+             ["stock top-of-book/totals lines compared", fnum(ccf["stock_lines_compared"])],
+             ["distinct stocks seen", fnum(ccf["distinct_stocks"])],
+             ["snapshot mismatches", str(ccf["snapshot_mismatches"])],
+             ["message types compared / count mismatches", f"{ccf['message_types_compared']} / {len(ccf['count_mismatches'])}"],
+             ["verdict", "MATCH" if ccf["match"] else "MISMATCH"]], ["l", "r"])
     summary["itch"] = itch
 
     # tests / long runs (plain text logs captured by the runner)
@@ -322,7 +395,8 @@ def make_charts(summary, tput, lat_tables, ring):
             ax.set_ylabel("ns per order (service time)")
             ax.set_title(f"{sc} workload", loc="left", fontsize=10)
             ax.grid(axis="x", visible=False)
-            ax.legend(frameon=False, fontsize=8, loc="upper left")
+            ax.legend(frameon=False, fontsize=8, ncol=3, loc="lower right", bbox_to_anchor=(1.0, 1.0))
+            ax.set_ylim(0, ax.get_ylim()[1] * 1.06)
         oh = summary.get("timer", {}).get("timer_overhead_fenced_median_ns")
         fig.suptitle("Per-order latency percentiles (raw; includes the timer's own cost" + (f" of ~{oh:.0f} ns, not subtracted)" if oh else ")"),
                      x=0.01, ha="left", fontsize=11)
@@ -331,27 +405,33 @@ def make_charts(summary, tput, lat_tables, ring):
         fig.savefig(os.path.join(outdir, "latency_percentiles.png"))
         plt.close(fig)
 
-    # 3. Ring: latency vs arrival rate
+    # 3. Ring: open-loop latency vs arrival rate. Every run is plotted (small dots) because multi-ms
+    # stalls of this shared VM hit some runs and not others; the median of the runs is the large marker.
     rr = summary.get("ring")
-    if rr:
-        pts = sorted((float(k.split("/")[1]), v) for k, v in rr.items() if k.startswith("ring_rate/"))
-        if pts:
-            fig, ax = plt.subplots(figsize=(6.4, 3.8))
-            xs = [p[0] / 1e6 for p in pts]
+    if rr and ring:
+        rates = sorted({float(r["target_msgs_per_sec"]) for r in ring if r["mode"] == "ring_rate"})
+        if rates:
+            fig, ax = plt.subplots(figsize=(7.2, 4.0))
+            offs = {"lat_p50_ns": -0.26, "lat_p99_ns": 0.0, "lat_p99.9_ns": 0.26}
             for m, col, lab in (("lat_p50_ns", BLUE, "p50"), ("lat_p99_ns", ORANGE, "p99"), ("lat_p99.9_ns", AQUA, "p99.9")):
-                ys = [p[1][m] for p in pts]
-                ax.plot(xs, ys, color=col, marker="o", markersize=5, linewidth=1.8, label=lab)
-                for x, yv in zip(xs, ys):
-                    ax.annotate(f"{yv:,.0f}", (x, yv), textcoords="offset points", xytext=(0, 5), ha="center", fontsize=7)
+                for xi, rate in enumerate(rates):
+                    vals = [float(r[m]) for r in ring if r["mode"] == "ring_rate" and float(r["target_msgs_per_sec"]) == rate]
+                    xs = [xi + offs[m] + (k - (len(vals) - 1) / 2) * 0.018 for k in range(len(vals))]
+                    ax.scatter(xs, sorted(vals), s=14, color=col, alpha=0.45, linewidths=0, zorder=2)
+                    mv = med(vals)
+                    ax.scatter([xi + offs[m]], [mv], s=60, color=col, marker="D", edgecolors="white", linewidths=1.2, zorder=3,
+                               label=lab if xi == 0 else None)
+                    ax.annotate(f"{mv:,.0f}", (xi + offs[m], mv), textcoords="offset points", xytext=(0, 8), ha="center", fontsize=7, color=INK)
             ax.set_yscale("log")
-            ax.set_xscale("log")
-            ax.set_xticks(xs)
-            ax.set_xticklabels([f"{x:g}" for x in xs])
-            ax.set_xlabel("arrival rate (million orders / s, open-loop)")
-            ax.set_ylabel("feeder enqueue -> matched (ns)")
-            ax.legend(frameon=False, fontsize=8)
-            ax.set_title("End-to-end latency through the SPSC ring", loc="left", fontsize=11)
-            fig.text(0.01, 0.005, machine + "; producer/consumer on different vCPUs", fontsize=8, color=MUTED)
+            ax.set_xticks(range(len(rates)))
+            ax.set_xticklabels([f"{x / 1e6:g} M/s" for x in rates])
+            ax.set_xlim(-0.6, len(rates) - 0.4)
+            ax.set_xlabel("arrival rate (open loop)")
+            ax.set_ylabel("intended send time -> matched (ns)")
+            ax.grid(axis="x", visible=False)
+            ax.legend(frameon=False, fontsize=8, ncol=3, loc="lower right", bbox_to_anchor=(1.0, 1.0))
+            ax.set_title("SPSC ring end-to-end latency: each dot is one run, diamond = median", loc="left", fontsize=10)
+            fig.text(0.01, 0.005, machine + "; producer/consumer on different vCPUs; multi-ms values are VM stalls (see hiccup table)", fontsize=7, color=MUTED)
             fig.tight_layout(rect=(0, 0.03, 1, 1))
             fig.savefig(os.path.join(outdir, "ring_latency.png"))
             plt.close(fig)

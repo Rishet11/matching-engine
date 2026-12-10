@@ -29,7 +29,7 @@ def main():
     cmakecache = os.path.join(build, "CMakeCache.txt")
     if os.path.exists(cmakecache):
         for line in open(cmakecache):
-            m = re.match(r"(CMAKE_BUILD_TYPE|CMAKE_CXX_FLAGS|CMAKE_CXX_FLAGS_RELEASE|CMAKE_CXX_COMPILER|ME_NATIVE):\w+=(.*)", line.strip())
+            m = re.match(r"(CMAKE_BUILD_TYPE|CMAKE_CXX_FLAGS|CMAKE_CXX_FLAGS_RELEASE|CMAKE_CXX_COMPILER|ME_NATIVE|CMAKE_COMMAND):\w+=(.*)", line.strip().replace("CMAKE_COMMAND:INTERNAL", "CMAKE_COMMAND:X"))
             if m:
                 cc[m.group(1)] = m.group(2)
     mem = re.search(r"MemTotal:\s+(\d+) kB", open("/proc/meminfo").read())
@@ -48,7 +48,7 @@ def main():
         "kernel": platform.release(),
         "os": sh("lsb_release -ds") or platform.platform(),
         "compiler": sh("g++ --version | head -1"),
-        "cmake": sh("cmake --version | head -1"),
+        "cmake": sh("%s --version | head -1" % cc.get("CMAKE_COMMAND", "cmake")),
         "build_type": cc.get("CMAKE_BUILD_TYPE"),
         "cxx_flags_release": cc.get("CMAKE_CXX_FLAGS_RELEASE"),
         "march_native": cc.get("ME_NATIVE"),
