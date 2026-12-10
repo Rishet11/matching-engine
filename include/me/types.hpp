@@ -79,6 +79,17 @@ struct Command {
 };
 static_assert(sizeof(Command) == 24);
 
+// Best bid/offer snapshot used by the introspection API of every engine.
+struct TopOfBook {
+  bool has_bid = false;
+  bool has_ask = false;
+  Price bid = 0;
+  Price ask = 0;
+  QtyTotal bid_qty = 0;  // aggregate resting quantity at the best bid
+  QtyTotal ask_qty = 0;
+  friend constexpr bool operator==(const TopOfBook&, const TopOfBook&) = default;
+};
+
 // Engine sizing / validation parameters.
 struct EngineConfig {
   Price min_price = 1;                 // inclusive
