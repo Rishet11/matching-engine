@@ -9,6 +9,7 @@ add_executable(me_tests
   test_bitmap.cpp
   test_synthetic.cpp
   test_shadow_model.cpp
+  test_differential.cpp
 )
 target_link_libraries(me_tests PRIVATE me GTest::gtest_main)
-gtest_discover_tests(me_tests DISCOVERY_MODE PRE_TEST)
+gtest_discover_tests(me_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS unit)
