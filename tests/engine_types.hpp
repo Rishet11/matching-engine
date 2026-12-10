@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
-#include "me/reference_engine.hpp"
+#include "me/engines.hpp"
 
-using EngineTypes = ::testing::Types<me::ReferenceEngine>;
+using EngineTypes = ::testing::Types<me::ReferenceEngine, me::VariantA, me::VariantB, me::VariantC, me::VariantD,
+                                     me::VariantE>;
