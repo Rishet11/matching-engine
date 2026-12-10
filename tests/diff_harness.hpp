@@ -193,10 +193,10 @@ DiffResult run_differential(const DiffOptions& opt) {
   return res;
 }
 
-// All five optimized variants against the reference, in one pass.
+// Variants A-E (+ the tiny-band banded-levels variant) against the reference, in one pass.
 inline DiffResult run_all_variants(DiffOptions opt) {
-  opt.names = {"A(map+list+umap)", "B(array)", "C(intrusive)", "D(pool)", "E(flat map)"};
-  return run_differential<VariantA, VariantB, VariantC, VariantD, VariantE>(opt);
+  opt.names = {"A(map+list+umap)", "B(array)", "C(intrusive)", "D(pool)", "E(flat map)", "X(tiny banded levels)"};
+  return run_differential<VariantA, VariantB, VariantC, VariantD, VariantE, VariantBandedTiny>(opt);
 }
 
 }  // namespace me::test
