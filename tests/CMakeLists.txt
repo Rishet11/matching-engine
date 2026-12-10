@@ -7,6 +7,7 @@ add_executable(me_tests
   test_flat_hash_map.cpp
   test_object_pool.cpp
   test_bitmap.cpp
+  test_banded_levels.cpp
   test_synthetic.cpp
   test_shadow_model.cpp
   test_differential.cpp
