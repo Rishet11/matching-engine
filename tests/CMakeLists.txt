@@ -10,8 +10,10 @@ add_executable(me_tests
   test_synthetic.cpp
   test_shadow_model.cpp
   test_differential.cpp
+  test_spsc_ring.cpp
 )
-target_link_libraries(me_tests PRIVATE me GTest::gtest_main)
+find_package(Threads REQUIRED)
+target_link_libraries(me_tests PRIVATE me GTest::gtest_main Threads::Threads)
 gtest_discover_tests(me_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS unit)
 
 # Standalone differential runner for long runs.
