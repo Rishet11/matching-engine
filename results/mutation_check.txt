@@ -1,0 +1,28 @@
+# mutation check: each injected bug must make the differential run fail
+# date_utc=2026-12-10T10:34:55Z commit=6feb00f compiler=g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+[ 1] KILLED   fill executes at taker limit price instead of maker price
+       FAILED at command 13 (seed 1): Limit{id=13 B px=10003 qty=300}
+[ 2] KILLED   crossing test off by one (px >= limit stops, i.e. equal prices do not trade)
+       FAILED at command 14 (seed 1): Limit{id=14 S px=10003 qty=83}
+[ 3] KILLED   LIFO instead of FIFO within a level (intrusive queue pushes at head)
+       FAILED at command 20 (seed 1): Market{id=20 B px=0 qty=61}
+[ 4] KILLED   cancel forgets to reduce level total
+       FAILED at command 76 (seed 1): Modify{id=63 B px=10000 qty=100}
+[ 5] KILLED   partial maker fill forgets to reduce the maker's quantity
+       FAILED at command 16 (seed 1): Limit{id=16 S px=10003 qty=58}
+[ 6] KILLED   array levels: best level not recomputed when it empties
+       
+[ 7] KILLED   flat hash map: backward-shift condition inverted (loses colliding keys)
+       FAILED at command 29999 (seed 1): Ioc{id=20465 S px=9969 qty=300}
+[ 8] KILLED   modify keeps time priority when only the quantity changes (not re-queued)
+       FAILED at command 150 (seed 1): Limit{id=136 S px=9995 qty=100}
+[ 9] KILLED   IOC remainder rests instead of being cancelled
+       FAILED at command 3 (seed 1): Ioc{id=4 B px=10005 qty=100}
+[10] KILLED   market remainder reported with wrong quantity
+       FAILED at command 28971 (seed 1): Market{id=19564 B px=0 qty=330318}
+[11] KILLED   duplicate id check missing for market orders
+       FAILED at command 4981 (seed 1): Market{id=812 S px=0 qty=100}
+[12] KILLED   object pool: freed node is not unlinked from id map (stale handle)
+       
+
+12/12 mutants killed

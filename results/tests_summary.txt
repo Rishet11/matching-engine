@@ -1,0 +1,18 @@
+# ctest, Release build (-O3 -march=native), unit label plus the opt-in 10M differential label
+# date_utc=2026-12-10T10:26:40Z commit=6feb00f compiler=g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+433/433 Test #433: ItchBookRandom.AllVariantsMatchSimpleModel ...................................................................................................................................   Passed    1.62 sec
+
+100% tests passed out of 433
+
+Label Time Summary:
+unit    =  10.38 sec*proc (433 tests)
+
+Total Test time (real) =  10.63 sec
+1/1 Test #434: differential_10M .................   Passed   15.61 sec
+
+100% tests passed out of 1
+
+Label Time Summary:
+long    =  15.61 sec*proc (1 test)
+
+Total Test time (real) =  15.63 sec

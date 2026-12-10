@@ -1,0 +1,12 @@
+# SPSC ring tests under ThreadSanitizer
+# date_utc=2026-12-10T10:43:25Z commit=6feb00f compiler=g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+[       OK ] SpscRing.CapacityRoundsUpToPowerOfTwo (0 ms)
+[       OK ] SpscRing.FifoOrderAndEmptyFull (0 ms)
+[       OK ] SpscRing.WrapsAroundManyTimes (44 ms)
+[       OK ] SpscRing.PeekPopZeroCopy (0 ms)
+[       OK ] SpscRing.CarriesCommands (0 ms)
+[       OK ] SpscRingStress.TwoThreadsTinyRing (956 ms)
+[       OK ] SpscRingStress.TwoThreadsSmallRing (2570 ms)
+[       OK ] SpscRingStress.TwoThreadsLargeRing (3219 ms)
+[       OK ] SpscRingStress.PeekPopConsumerSeesEverythingInOrder (1058 ms)
+[  PASSED  ] 9 tests.

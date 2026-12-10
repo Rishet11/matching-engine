@@ -1,0 +1,47 @@
+# 10M-command differential runs: reference vs variants A-E (+ banded-tiny); shadow-model invariants on every command
+# date_utc=2026-12-10T10:25:16Z commit=6feb00f compiler=g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+  ... 2000000 commands, 3.1s, live=2036
+  ... 4000000 commands, 6.2s, live=1477
+  ... 6000000 commands, 9.4s, live=1578
+  ... 8000000 commands, 12.6s, live=1696
+  ... 10000000 commands, 15.6s, live=1631
+differential run: profile=default commands=10000000 seed=1 invalid=0.010
+commands=10000000 events=12993097 fills=3991127 rests=5371439 cancels=3428160 rejects=202371
+mix: limit=50.1% cancel=24.1% modify=9.9% market=9.9% ioc=4.9%  max_live=3893 stale=102078 invalid_injected=100500
+event-stream digest (FNV-1a) = c41453be6c73af1b   elapsed 15.6s
+RESULT: PASS (all variants identical to reference; shadow-model invariants held on every command)
+  ... 2000000 commands, 1.9s, live=38
+  ... 4000000 commands, 3.8s, live=38
+  ... 6000000 commands, 5.8s, live=39
+  ... 8000000 commands, 7.7s, live=48
+  ... 10000000 commands, 9.6s, live=37
+differential run: profile=tiny commands=10000000 seed=1 invalid=0.010
+commands=10000000 events=12903422 fills=4576351 rests=5042015 cancels=3095228 rejects=189828
+mix: limit=54.4% cancel=19.8% modify=9.9% market=9.9% ioc=4.9%  max_live=81 stale=89090 invalid_injected=100741
+event-stream digest (FNV-1a) = 8c71b929f5c817b7   elapsed 9.6s
+RESULT: PASS (all variants identical to reference; shadow-model invariants held on every command)
+  ... 2000000 commands, 2.8s, live=2030
+  ... 4000000 commands, 5.6s, live=3236
+  ... 6000000 commands, 8.4s, live=4591
+  ... 8000000 commands, 11.2s, live=1768
+  ... 10000000 commands, 14.1s, live=2617
+differential run: profile=invalid commands=10000000 seed=1 invalid=0.250
+commands=10000000 events=12461002 fills=3460514 rests=3789681 cancels=1934704 rejects=3276103
+mix: limit=37.8% cancel=18.5% modify=7.5% market=7.5% ioc=3.7%  max_live=5515 stale=779668 invalid_injected=2498188
+event-stream digest (FNV-1a) = a1deade68c4fcc57   elapsed 14.1s
+RESULT: PASS (all variants identical to reference; shadow-model invariants held on every command)
+  ... 2000000 commands, 5.6s, live=7508
+  ... 4000000 commands, 11.4s, live=7601
+  ... 6000000 commands, 17.2s, live=7145
+  ... 8000000 commands, 23.0s, live=7501
+  ... 10000000 commands, 28.6s, live=7501
+differential run: profile=modify commands=10000000 seed=1 invalid=0.010
+commands=10000000 events=16036545 fills=4595784 rests=6914462 cancels=4296842 rejects=229457
+mix: limit=45.7% cancel=8.7% modify=34.7% market=6.9% ioc=3.0%  max_live=8020 stale=129910 invalid_injected=100544
+event-stream digest (FNV-1a) = 7d7cea8ee0485019   elapsed 28.6s
+RESULT: PASS (all variants identical to reference; shadow-model invariants held on every command)
+differential run: profile=default commands=10000000 seed=2 invalid=0.010
+commands=10000000 events=13011957 fills=4009681 rests=5381412 cancels=3420020 rejects=200844
+mix: limit=50.2% cancel=24.0% modify=9.9% market=9.9% ioc=5.0%  max_live=3801 stale=101292 invalid_injected=99788
+event-stream digest (FNV-1a) = 143737c1ab4c6a46   elapsed 15.2s
+RESULT: PASS (all variants identical to reference; shadow-model invariants held on every command)
