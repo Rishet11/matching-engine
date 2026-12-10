@@ -1,6 +1,7 @@
 // me_bench: latency / throughput benchmarks for the matching engines.
 //
 //   me_bench info                                     timer calibration + overhead
+//   me_bench hiccup --cpu 2 --seconds 20 --out results/hiccups.csv    jHiccup-style probe: how often does this vCPU stall?
 //   me_bench latency    --variant E --scenario narrow --orders 4000000 --warmup 500000 --runs 7 --cpu 2 --out results/latency_runs.csv
 //   me_bench throughput --variant all --scenario narrow ...                                          --out results/throughput_runs.csv
 //
@@ -38,12 +39,14 @@ struct Args {
   int cpu = 2;
   std::uint64_t seed = 1;
   std::string out;
+  double seconds = 20.0;         // hiccup probe duration
   std::string timer = "fenced";  // fenced: lfence;rdtsc;lfence .. rdtscp;lfence   plain: bare rdtsc pair
 };
 
 [[noreturn]] void usage() {
   std::fprintf(stderr,
                "usage: me_bench info\n"
+               "       me_bench hiccup [--cpu K] [--seconds S] [--out file.csv]\n"
                "       me_bench latency|throughput [--variant ref|A|B|C|D|E|all] [--scenario narrow|wide] [--orders N]\n"
                "                                   [--warmup N] [--runs R] [--cpu K] [--seed S] [--timer fenced|plain] [--out file.csv]\n");
   std::exit(2);
@@ -64,6 +67,7 @@ Args parse(int argc, char** argv) {
     else if (is("--seed")) a.seed = std::strtoull(argv[++i], nullptr, 10);
     else if (is("--out")) a.out = argv[++i];
     else if (is("--timer")) a.timer = argv[++i];
+    else if (is("--seconds")) a.seconds = std::atof(argv[++i]);
     else usage();
   }
   return a;
@@ -200,6 +204,42 @@ void throughput_runs(const std::string& variant, const Stream& s, const Args& a,
   }
 }
 
+// ------------------------------------------------------------------ hiccup probe
+// Spins on the (unfenced) TSC on one pinned vCPU and records every gap between consecutive reads that
+// is >= 20 us. Nothing else runs in the loop, so a large gap means the vCPU was not executing our code
+// (hypervisor preemption, host interrupts, guest IRQs/ticks) - exactly the stalls that show up as
+// multi-millisecond tails in open-loop latency tests on a shared VM.
+void run_hiccup(const Args& a, double ns_per_tick) {
+  const double ticks_per_us = 1000.0 / ns_per_tick;
+  const std::uint64_t thr = static_cast<std::uint64_t>(20.0 * ticks_per_us);
+  struct Gap {
+    double at_s, us;
+  };
+  std::vector<Gap> gaps;
+  gaps.reserve(1 << 20);
+  const std::uint64_t start = tsc_now();
+  const std::uint64_t end = start + static_cast<std::uint64_t>(a.seconds * 1e9 / ns_per_tick);
+  std::uint64_t prev = start, now = start;
+  while (now < end) {
+    now = tsc_now();
+    if (now - prev >= thr && gaps.size() < gaps.capacity())
+      gaps.push_back({static_cast<double>(prev - start) * ns_per_tick * 1e-9, static_cast<double>(now - prev) / ticks_per_us});
+    prev = now;
+  }
+  const double secs = static_cast<double>(now - start) * ns_per_tick * 1e-9;
+  std::size_t ge20 = gaps.size(), ge100 = 0, ge1k = 0, ge5k = 0;
+  double max_us = 0, lost_us = 0;
+  for (const auto& g : gaps) {
+    ge100 += g.us >= 100.0;
+    ge1k += g.us >= 1000.0;
+    ge5k += g.us >= 5000.0;
+    max_us = std::max(max_us, g.us);
+    lost_us += g.us;
+  }
+  Csv csv(a.out, "cpu,seconds,gaps_ge_20us,gaps_ge_100us,gaps_ge_1ms,gaps_ge_5ms,max_gap_us,lost_ms,lost_fraction");
+  csv.row(fmt("%d,%.2f,%zu,%zu,%zu,%zu,%.1f,%.3f,%.6f", a.cpu, secs, ge20, ge100, ge1k, ge5k, max_us, lost_us / 1000.0, lost_us * 1e-6 / secs));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -213,6 +253,10 @@ int main(int argc, char** argv) {
         "tsc_ghz,%.4f\nns_per_tick,%.6f\ntimer_overhead_fenced_median_ns,%.2f\ntimer_overhead_fenced_p99_ns,%.2f\n"
         "timer_overhead_plain_rdtsc_median_ns,%.2f\nclock_gettime_pair_ns,%.2f\n",
         1.0 / ns_per_tick, ns_per_tick, oh.median_ns, oh.p99_ns, oh.plain_median_ns, oh.steady_clock_pair_ns);
+    return 0;
+  }
+  if (a.mode == "hiccup") {
+    run_hiccup(a, ns_per_tick);
     return 0;
   }
   if (a.mode != "latency" && a.mode != "throughput") usage();
