@@ -310,6 +310,23 @@ def main():
              ["snapshot mismatches", str(ccf["snapshot_mismatches"])],
              ["message types compared / count mismatches", f"{ccf['message_types_compared']} / {len(ccf['count_mismatches'])}"],
              ["verdict", "MATCH" if ccf["match"] else "MISMATCH"]], ["l", "r"])
+    names = {"A": "Add order (no MPID)", "F": "Add order (MPID)", "E": "Order executed", "C": "Order executed with price",
+             "X": "Order cancel (partial)", "D": "Order delete", "U": "Order replace", "P": "Trade (non-cross)", "Q": "Cross trade",
+             "B": "Broken trade", "R": "Stock directory", "H": "Trading action", "Y": "Reg SHO restriction", "L": "Market participant position",
+             "V": "MWCB decline level", "W": "MWCB status", "K": "IPO quoting period", "J": "LULD auction collar", "I": "NOII",
+             "N": "RPII", "S": "System event", "h": "Operational halt"}
+    for fname, key, title in (("itch/fullday_message_counts.tsv", "itch_counts", "whole day"),):
+        pth = os.path.join(RES, fname)
+        if os.path.exists(pth):
+            cnt = {}
+            for line in open(pth):
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) == 2 and parts[1].isdigit():
+                    cnt[parts[0]] = int(parts[1])
+            total = cnt.pop("TOTAL", sum(cnt.values()))
+            body = [[t, names.get(t, "?"), fnum(c), f"{100.0 * c / total:.2f} %"] for t, c in sorted(cnt.items(), key=lambda kv: -kv[1])]
+            body.append(["", "total", fnum(total), ""])
+            tables[key] = md_table(["type", "message", f"count ({title})", "share"], body, ["l", "l", "r", "r"])
     summary["itch"] = itch
 
     # tests / long runs (plain text logs captured by the runner)
@@ -421,7 +438,8 @@ def make_charts(summary, tput, lat_tables, ring):
                     mv = med(vals)
                     ax.scatter([xi + offs[m]], [mv], s=60, color=col, marker="D", edgecolors="white", linewidths=1.2, zorder=3,
                                label=lab if xi == 0 else None)
-                    ax.annotate(f"{mv:,.0f}", (xi + offs[m], mv), textcoords="offset points", xytext=(0, 8), ha="center", fontsize=7, color=INK)
+                    dx, dy, ha = {"lat_p50_ns": (0, -15, "center"), "lat_p99_ns": (-9, -3, "right"), "lat_p99.9_ns": (9, -3, "left")}[m]
+                    ax.annotate(f"{mv:,.0f}", (xi + offs[m], mv), textcoords="offset points", xytext=(dx, dy), ha=ha, fontsize=7, color=INK)
             ax.set_yscale("log")
             ax.set_xticks(range(len(rates)))
             ax.set_xticklabels([f"{x / 1e6:g} M/s" for x in rates])
@@ -429,9 +447,10 @@ def make_charts(summary, tput, lat_tables, ring):
             ax.set_xlabel("arrival rate (open loop)")
             ax.set_ylabel("intended send time -> matched (ns)")
             ax.grid(axis="x", visible=False)
-            ax.legend(frameon=False, fontsize=8, ncol=3, loc="lower right", bbox_to_anchor=(1.0, 1.0))
-            ax.set_title("SPSC ring end-to-end latency: each dot is one run, diamond = median", loc="left", fontsize=10)
-            fig.text(0.01, 0.005, machine + "; producer/consumer on different vCPUs; multi-ms values are VM stalls (see hiccup table)", fontsize=7, color=MUTED)
+            ax.legend(frameon=False, fontsize=8, ncol=3, loc="upper left")
+            ax.set_ylim(top=ax.get_ylim()[1] * 4)
+            ax.set_title("SPSC ring: end-to-end latency (dot = one run, diamond = median)", loc="left", fontsize=10)
+            fig.text(0.01, 0.005, machine + "; producer/consumer on different vCPUs; multi-ms values are VM stalls (hiccup table) or, at 8 M/s, saturation", fontsize=7, color=MUTED)
             fig.tight_layout(rect=(0, 0.03, 1, 1))
             fig.savefig(os.path.join(outdir, "ring_latency.png"))
             plt.close(fig)

@@ -9,7 +9,7 @@
 # orders; the dumps and the per-message-type counts must be identical.
 #
 # FULL=1 skips the slice and cross-checks the WHOLE day (needs the inflated file RAW; the Python run then
-# takes ~15 minutes). Outputs are then written with a "fullday_" prefix.
+# takes ~11 minutes). Outputs are then written with a "fullday_" prefix.
 #
 # env: BUILD (cmake build dir), GZ (day file), WORK (scratch dir), OUT (results dir), END_TS, CKPT, FULL
 set -euo pipefail

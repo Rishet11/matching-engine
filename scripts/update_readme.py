@@ -20,6 +20,6 @@ def sub(m):
     return f"<!-- BEGIN:{name} -->\n{blocks[name]}\n<!-- END:{name} -->"
 
 
-new = re.sub(r"<!-- BEGIN:(\S+) -->\n.*?\n<!-- END:\1 -->", sub, readme, flags=re.S)
+new = re.sub(r"<!-- BEGIN:(\S+) -->\n(?:.*?\n)?<!-- END:\1 -->", sub, readme, flags=re.S)
 open(path, "w").write(new)
 print("README updated; tables with no data:", missing or "none")

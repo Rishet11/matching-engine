@@ -49,9 +49,9 @@ if want asan; then
   {
     header "unit tests under Debug + AddressSanitizer + UndefinedBehaviorSanitizer (differential unit tests at ME_DIFF_ORDERS=$ASAN_ORDERS commands per profile)"
     ME_DIFF_ORDERS="$ASAN_ORDERS" ctest --test-dir "$BUILD_ASAN" --output-on-failure -L unit 2>&1 | tail -n 8
-    echo "# alloc-proof and a short differential run under ASan/UBSan"
-    "$BUILD_ASAN/tests/me_difftest" --orders 1000000 --seed 3 --profile default | tail -n 4
-    "$BUILD_ASAN/tests/me_difftest" --orders 1000000 --seed 3 --profile tiny | tail -n 2
+    echo "# standalone differential runs under ASan/UBSan (1M commands each)"
+    "$BUILD_ASAN/tests/me_difftest" --orders 1000000 --seed 3 --profile default
+    "$BUILD_ASAN/tests/me_difftest" --orders 1000000 --seed 3 --profile tiny
   } | tee "$R/tests_asan.txt"
 fi
 
@@ -60,7 +60,7 @@ if want tsan; then
   cmake --build "$BUILD_TSAN" --target me_tests
   {
     header "SPSC ring tests under ThreadSanitizer"
-    "$BUILD_TSAN/tests/me_tests" --gtest_filter='SpscRing*' 2>&1 | tail -n 12
+    "$BUILD_TSAN/tests/me_tests" --gtest_filter='SpscRing*' 2>&1 | grep -E "^\[ +(OK|FAILED|PASSED) +\]|WARNING: ThreadSanitizer|tests ran"
   } | tee "$R/tests_tsan.txt"
 fi
 
