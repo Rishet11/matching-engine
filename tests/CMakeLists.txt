@@ -13,3 +13,14 @@ add_executable(me_tests
 )
 target_link_libraries(me_tests PRIVATE me GTest::gtest_main)
 gtest_discover_tests(me_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS unit)
+
+# Standalone differential runner for long runs.
+add_executable(me_difftest difftest_main.cpp)
+target_link_libraries(me_difftest PRIVATE me)
+
+# 1M-command differential run per default profile is part of me_tests (ctest -L unit).
+# The 10M-command run is opt-in: cmake -DME_LONG_TESTS=ON ; ctest -L long
+if(ME_LONG_TESTS)
+  add_test(NAME differential_10M COMMAND me_difftest --orders 10000000 --seed 1 --progress 2000000)
+  set_tests_properties(differential_10M PROPERTIES LABELS long TIMEOUT 3600)
+endif()
