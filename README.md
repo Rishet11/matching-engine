@@ -43,7 +43,8 @@ Contents
 8. [Benchmark methodology](#benchmark-methodology)
 9. [Results](#results)
 10. [Honest notes and limitations](#honest-notes-and-limitations)
-11. [Reproducing everything](#reproducing-everything)
+11. [Resume line](#resume-line)
+12. [Reproducing everything](#reproducing-everything)
 
 ## What is in the box
 
@@ -700,6 +701,23 @@ physical core (SMT sibling) on the host cannot be known from inside the guest.
 * Results are from one VM and one compiler (GCC 13.3). Nothing here was run on Apple silicon or bare metal.
 * No isolated-core / `nohz_full` / IRQ-affinity tuning was possible inside the guest, and the engine does not
   request huge pages (transparent hugepages are `madvise`-only on this VM).
+
+## Resume line
+
+Every figure below is a median or count taken from a file under `results/` (latency and throughput tables,
+`results/itch/`, `results/differential_10M.txt`); the machine is an AMD EPYC 7003 cloud VM (8 vCPU, KVM), not
+bare metal and not Apple silicon.
+
+> Built a C++20 limit-order-book matching engine (price-time priority; limit/market/IOC/cancel/modify) with
+> bitmap-indexed array levels, intrusive lists, an object pool and a flat hash id map: **p99 120 ns per
+> order (synthetic, pinned core of an AMD EPYC cloud VM, timer overhead included), 29.3 M orders/s, 2.8x / 3.6x
+> the throughput of a `std::map`-based reference** (ablated one change at a time, zero hot-path heap
+> allocations proven with a counting allocator). Differential-tested against the reference on 10M-order streams
+> and ASan/UBSan/TSan-clean; replays a full 268.7M-message NASDAQ ITCH 5.0 day at **2.92 M msg/s** with **0
+> mismatches against an independent Python parser** over all 268.7M messages.
+
+(The 120 ns p99 is the narrow synthetic workload; the wide workload is 190 ns. The throughput gain is below the
+10x I was aiming for; see the honest notes above.)
 
 ## Reproducing everything
 
