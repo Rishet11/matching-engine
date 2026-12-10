@@ -9,7 +9,7 @@
 // (config, seed) pair yields the identical stream on any platform.
 //
 // Default mix: 50% limit, 25% cancel, 10% modify, 10% market, 5% IOC. A soft
-// controller keeps the number of resting orders between target_live/4 and
+// controller keeps the number of resting orders between target_live/8 and
 // target_live (it converts a few cancels<->limits), so the book neither
 // empties nor grows without bound over multi-million-order streams.
 #pragma once
@@ -33,6 +33,7 @@ struct GenConfig {
   double w_limit = 0.50, w_cancel = 0.25, w_modify = 0.10, w_market = 0.10, w_ioc = 0.05;
   std::uint32_t target_live = 10000;  // soft upper bound on resting orders (equilibrium is ~1/3 of it)
   double p_aggressive = 0.08;         // share of limit orders priced through the spread
+  double p_big_market = 0.0005;        // share of market orders sized to sweep (and often exhaust) the opposite side
   double p_stale = 0.03;              // share of cancel/modify aimed at a (probably) dead id
   double p_invalid = 0.0;             // share of deliberately invalid commands (zero qty, bad price, dup id, reserved id)
   std::uint32_t walk_margin = 300;    // mid stays this far from the band edges
@@ -64,6 +65,7 @@ class SyntheticGenerator {
     cum_[4] = 0xFFFFFFFFu;
     t_aggr_ = Rng::threshold_for(cfg.p_aggressive);
     t_stale_ = Rng::threshold_for(cfg.p_stale);
+    t_big_ = Rng::threshold_for(cfg.p_big_market);
     t_invalid_ = Rng::threshold_for(cfg.p_invalid);
     walk_up_ = cfg.walk_permille;
     pos_.push_back(kNone);  // id 0 unused: ids start at 1
@@ -82,7 +84,7 @@ class SyntheticGenerator {
     unsigned op = pick_op();
     const std::size_t nlive = live_.size();
     if (op == kLimit && nlive > cfg_.target_live) op = kCancel;
-    if (op == kCancel && nlive < cfg_.target_live / 4) op = kLimit;
+    if (op == kCancel && nlive < cfg_.target_live / 8) op = kLimit;
     if ((op == kCancel || op == kModify) && nlive == 0) op = kLimit;
     ++stats_.by_op[op];
     // NB: every random draw is its own statement; function-argument evaluation order is
@@ -208,6 +210,7 @@ class SyntheticGenerator {
   // [0.2, 5]). That is a restoring force: a fat book is eaten faster, a thin one more slowly, so
   // the resting-order count settles inside the controller's band without distorting the op mix.
   Qty market_qty() {
+    if (rng_.chance(t_big_)) return static_cast<Qty>((live_.size() + 10) * (60 + rng_.below(120)));
     const std::uint64_t base = 100 * (1 + rng_.geometric(5) + rng_.geometric(3));  // ~100 * 3
     std::uint64_t scaled = base * live_.size() * 2 / (cfg_.target_live ? cfg_.target_live : 1);
     scaled = std::clamp<std::uint64_t>(scaled, base / 5 + 1, base * 5);
@@ -302,7 +305,7 @@ class SyntheticGenerator {
   std::int64_t mid_;
   OrderId next_id_ = 1;
   std::uint32_t cum_[5] = {};
-  std::uint32_t t_aggr_ = 0, t_stale_ = 0, t_invalid_ = 0, walk_up_ = 0;
+  std::uint32_t t_aggr_ = 0, t_stale_ = 0, t_invalid_ = 0, t_big_ = 0, walk_up_ = 0;
   std::vector<LiveRec> live_;
   std::vector<std::uint32_t> pos_;
   GenStats stats_;
