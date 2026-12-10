@@ -1,0 +1,257 @@
+// me_bench: latency / throughput benchmarks for the matching engines.
+//
+//   me_bench info                                     timer calibration + overhead
+//   me_bench latency    --variant E --scenario narrow --orders 4000000 --warmup 500000 --runs 7 --cpu 2 --out results/latency_runs.csv
+//   me_bench throughput --variant all --scenario narrow ...                                          --out results/throughput_runs.csv
+//
+// Methodology (see README): the command stream is generated up front (identical for every
+// variant and run); each run builds a FRESH engine, replays `warmup` commands untimed, then
+// times the rest. Latency mode brackets every process() call with fenced TSC reads into a
+// pre-faulted sample array (histogram is built afterwards); throughput mode times the whole
+// batch with no per-order timers. The thread is pinned to one CPU. Timer overhead is measured
+// and reported but NOT subtracted. Latency is SERVICE TIME of a flat-out replay (no
+// arrival-rate model), so it understates queueing delay (coordinated omission).
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "me/bench/hdr_histogram.hpp"
+#include "me/bench/timer.hpp"
+#include "scenarios.hpp"
+
+using namespace me;
+using namespace me::bench;
+
+namespace {
+
+struct Args {
+  std::string mode;
+  std::string variant = "all";
+  std::string scenario = "narrow";
+  std::size_t orders = 4'000'000;
+  std::size_t warmup = 500'000;
+  int runs = 7;
+  int cpu = 2;
+  std::uint64_t seed = 1;
+  std::string out;
+  std::string timer = "fenced";  // fenced: lfence;rdtsc;lfence .. rdtscp;lfence   plain: bare rdtsc pair
+};
+
+[[noreturn]] void usage() {
+  std::fprintf(stderr,
+               "usage: me_bench info\n"
+               "       me_bench latency|throughput [--variant ref|A|B|C|D|E|all] [--scenario narrow|wide] [--orders N]\n"
+               "                                   [--warmup N] [--runs R] [--cpu K] [--seed S] [--timer fenced|plain] [--out file.csv]\n");
+  std::exit(2);
+}
+
+Args parse(int argc, char** argv) {
+  Args a;
+  if (argc < 2) usage();
+  a.mode = argv[1];
+  for (int i = 2; i < argc; ++i) {
+    auto is = [&](const char* n) { return std::strcmp(argv[i], n) == 0 && i + 1 < argc; };
+    if (is("--variant")) a.variant = argv[++i];
+    else if (is("--scenario")) a.scenario = argv[++i];
+    else if (is("--orders")) a.orders = std::strtoull(argv[++i], nullptr, 10);
+    else if (is("--warmup")) a.warmup = std::strtoull(argv[++i], nullptr, 10);
+    else if (is("--runs")) a.runs = std::atoi(argv[++i]);
+    else if (is("--cpu")) a.cpu = std::atoi(argv[++i]);
+    else if (is("--seed")) a.seed = std::strtoull(argv[++i], nullptr, 10);
+    else if (is("--out")) a.out = argv[++i];
+    else if (is("--timer")) a.timer = argv[++i];
+    else usage();
+  }
+  return a;
+}
+
+// Appends rows to a CSV (writes the header when the file is new/empty). Rows are also echoed to stdout.
+class Csv {
+ public:
+  Csv(const std::string& path, const std::string& header) {
+    if (!path.empty()) {
+      std::ifstream probe(path);
+      const bool fresh = !probe.good() || probe.peek() == std::ifstream::traits_type::eof();
+      f_.open(path, std::ios::app);
+      if (fresh) f_ << header << "\n";
+    }
+  }
+  void row(const std::string& r) {
+    if (f_.is_open()) f_ << r << "\n";
+    std::printf("%s\n", r.c_str());
+  }
+ private:
+  std::ofstream f_;
+};
+
+std::string fmt(const char* f, ...) __attribute__((format(printf, 1, 2)));
+std::string fmt(const char* f, ...) {
+  char buf[1024];
+  va_list ap;
+  va_start(ap, f);
+  std::vsnprintf(buf, sizeof buf, f, ap);
+  va_end(ap);
+  return buf;
+}
+
+void set_affinity(int cpu) {
+  if (!pin_to_cpu(cpu)) std::fprintf(stderr, "warning: could not pin to cpu %d\n", cpu);
+}
+
+// ------------------------------------------------------------------ latency
+template <class Engine>
+void latency_runs(const std::string& variant, const Stream& s, const Args& a, double ns_per_tick, const TimerOverhead& oh,
+                  Csv& csv, Csv& csv_types) {
+  const std::size_t n = s.cmds.size();
+  const std::size_t timed = n - a.warmup;
+  std::vector<std::uint32_t> samples(timed);
+  std::fill(samples.begin(), samples.end(), 0u);  // pre-fault the sample array
+  for (int run = 0; run < a.runs; ++run) {
+    set_affinity(a.cpu);
+    Engine eng(s.ecfg);
+    CountingSink sink;
+    for (std::size_t i = 0; i < a.warmup; ++i) eng.process(s.cmds[i], sink);
+    const CpuTimes c0 = read_cpu_times(a.cpu);
+    const double w0 = mono_raw_seconds();
+    if (a.timer == "plain") {
+      for (std::size_t i = 0; i < timed; ++i) {
+        const Command& c = s.cmds[a.warmup + i];
+        const std::uint64_t t0 = tsc_now();
+        eng.process(c, sink);
+        const std::uint64_t t1 = tsc_now();
+        samples[i] = static_cast<std::uint32_t>(t1 - t0);
+      }
+    } else {
+      for (std::size_t i = 0; i < timed; ++i) {
+        const Command& c = s.cmds[a.warmup + i];
+        const std::uint64_t t0 = tsc_begin();
+        eng.process(c, sink);
+        const std::uint64_t t1 = tsc_end();
+        samples[i] = static_cast<std::uint32_t>(t1 - t0);
+      }
+    }
+    const double wall = mono_raw_seconds() - w0;
+    const CpuTimes c1 = read_cpu_times(a.cpu);
+    do_not_optimize(sink);
+    const int cpu_end = current_cpu();
+
+    // Build the histograms afterwards (all samples, and per command type).
+    HdrHistogram all(10'000'000'000ull);
+    HdrHistogram by_type[5] = {HdrHistogram(10'000'000'000ull), HdrHistogram(10'000'000'000ull), HdrHistogram(10'000'000'000ull),
+                               HdrHistogram(10'000'000'000ull), HdrHistogram(10'000'000'000ull)};
+    for (std::size_t i = 0; i < timed; ++i) {
+      all.record(samples[i]);
+      by_type[static_cast<int>(s.cmds[a.warmup + i].type)].record(samples[i]);
+    }
+    // Cross-check histogram against exact quantiles of the raw samples.
+    std::vector<std::uint32_t> sorted(samples);
+    std::sort(sorted.begin(), sorted.end());
+    auto exact = [&](double p) {
+      const std::size_t rank = std::max<std::size_t>(1, static_cast<std::size_t>(p / 100.0 * double(sorted.size()) + 0.5));
+      return static_cast<double>(sorted[rank - 1]);
+    };
+    double worst_rel = 0;
+    for (double p : {50.0, 90.0, 99.0, 99.9, 99.99}) {
+      const double e = exact(p), h = static_cast<double>(all.value_at_percentile(p));
+      if (e > 0) worst_rel = std::max(worst_rel, std::abs(h - e) / e);
+    }
+    auto ns = [&](double ticks) { return ticks * ns_per_tick; };
+    auto pct = [&](const HdrHistogram& h, double p) { return ns(static_cast<double>(h.value_at_percentile(p))); };
+
+    const double oh_med = a.timer == "plain" ? oh.plain_median_ns : oh.median_ns;
+    csv.row(fmt("%s,%s,%s,%d,%zu,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.4f,%.6f,%llu,%d,%d,%.6f", s.scenario.name.c_str(), variant.c_str(),
+                a.timer.c_str(), run, timed, pct(all, 50), pct(all, 90), pct(all, 99), pct(all, 99.9), pct(all, 99.99),
+                ns(static_cast<double>(all.max())), ns(all.mean()), oh_med, worst_rel * 100.0, ns_per_tick,
+                static_cast<unsigned long long>(c1.steal - c0.steal), a.cpu, cpu_end, wall));
+    static const char* tn[5] = {"limit", "market", "ioc", "cancel", "modify"};
+    for (int t = 0; t < 5; ++t) {
+      if (by_type[t].count() == 0) continue;
+      csv_types.row(fmt("%s,%s,%s,%d,%s,%llu,%.1f,%.1f,%.1f", s.scenario.name.c_str(), variant.c_str(), a.timer.c_str(), run, tn[t],
+                        static_cast<unsigned long long>(by_type[t].count()), pct(by_type[t], 50), pct(by_type[t], 99),
+                        pct(by_type[t], 99.9)));
+    }
+  }
+}
+
+// ---------------------------------------------------------------- throughput
+template <class Engine>
+void throughput_runs(const std::string& variant, const Stream& s, const Args& a, Csv& csv) {
+  const std::size_t n = s.cmds.size();
+  const std::size_t timed = n - a.warmup;
+  for (int run = 0; run < a.runs; ++run) {
+    set_affinity(a.cpu);
+    Engine eng(s.ecfg);
+    CountingSink sink;
+    for (std::size_t i = 0; i < a.warmup; ++i) eng.process(s.cmds[i], sink);
+    const CpuTimes c0 = read_cpu_times(a.cpu);
+    const double t0 = mono_raw_seconds();
+    for (std::size_t i = a.warmup; i < n; ++i) eng.process(s.cmds[i], sink);
+    const double t1 = mono_raw_seconds();
+    const CpuTimes c1 = read_cpu_times(a.cpu);
+    do_not_optimize(sink);
+    const double secs = t1 - t0;
+    csv.row(fmt("%s,%s,%d,%zu,%.6f,%.0f,%.1f,%llu,%llu,%d", s.scenario.name.c_str(), variant.c_str(), run, timed, secs,
+                static_cast<double>(timed) / secs, secs * 1e9 / static_cast<double>(timed), (unsigned long long)sink.events,
+                (unsigned long long)(c1.steal - c0.steal), a.cpu));
+  }
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  const Args a = parse(argc, argv);
+  set_affinity(a.cpu);
+  const double ns_per_tick = calibrate_ns_per_tick();
+  const TimerOverhead oh = measure_timer_overhead(ns_per_tick);
+
+  if (a.mode == "info") {
+    std::printf(
+        "tsc_ghz,%.4f\nns_per_tick,%.6f\ntimer_overhead_fenced_median_ns,%.2f\ntimer_overhead_fenced_p99_ns,%.2f\n"
+        "timer_overhead_plain_rdtsc_median_ns,%.2f\nclock_gettime_pair_ns,%.2f\n",
+        1.0 / ns_per_tick, ns_per_tick, oh.median_ns, oh.p99_ns, oh.plain_median_ns, oh.steady_clock_pair_ns);
+    return 0;
+  }
+  if (a.mode != "latency" && a.mode != "throughput") usage();
+  if (a.orders <= a.warmup) {
+    std::fprintf(stderr, "--orders must exceed --warmup\n");
+    return 2;
+  }
+
+  Scenario sc;
+  if (!make_scenario(a.scenario, a.seed, sc)) {
+    std::fprintf(stderr, "unknown scenario %s\n", a.scenario.c_str());
+    return 2;
+  }
+  std::fprintf(stderr, "generating %zu-command '%s' stream (seed %llu)...\n", a.orders, a.scenario.c_str(), (unsigned long long)a.seed);
+  const Stream s = build_stream(sc, a.orders);
+  std::fprintf(stderr, "stream: max_live=%zu avg_live=%.0f stale=%llu  tsc=%.3f GHz  timer overhead median %.1f ns (p99 %.1f ns)\n",
+               s.stats.max_live, s.avg_live, (unsigned long long)s.stats.stale_injected, 1.0 / ns_per_tick, oh.median_ns, oh.p99_ns);
+
+  std::vector<std::string> variants;
+  if (a.variant == "all") variants = all_variants();
+  else variants = {a.variant};
+
+  if (a.mode == "latency") {
+    Csv csv(a.out,
+            "scenario,variant,timer,run,orders_timed,p50_ns,p90_ns,p99_ns,p99.9_ns,p99.99_ns,max_ns,mean_ns,timer_overhead_median_ns,"
+            "hist_vs_exact_max_err_pct,ns_per_tick,steal_ticks,cpu_requested,cpu_end,wall_s");
+    std::string types_path;
+    if (!a.out.empty()) {
+      types_path = a.out;
+      const auto dot = types_path.rfind(".csv");
+      types_path = dot == std::string::npos ? types_path + "_by_type" : types_path.substr(0, dot) + "_by_type.csv";
+    }
+    Csv csv_types(types_path, "scenario,variant,timer,run,op,count,p50_ns,p99_ns,p99.9_ns");
+    for (const auto& v : variants)
+      if (!with_engine(v, [&](auto tag) { latency_runs<typename decltype(tag)::type>(v, s, a, ns_per_tick, oh, csv, csv_types); })) usage();
+  } else {
+    Csv csv(a.out, "scenario,variant,run,orders_timed,seconds,orders_per_sec,ns_per_order,events,steal_ticks,cpu");
+    for (const auto& v : variants)
+      if (!with_engine(v, [&](auto tag) { throughput_runs<typename decltype(tag)::type>(v, s, a, csv); })) usage();
+  }
+  return 0;
+}

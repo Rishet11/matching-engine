@@ -94,6 +94,7 @@ inline double calibrate_ns_per_tick(int ms = 40) {
 // Back-to-back tsc_begin()/tsc_end() cost in ticks: median and p99 over `n` pairs.
 struct TimerOverhead {
   double median_ticks = 0, p99_ticks = 0, median_ns = 0, p99_ns = 0;
+  double plain_median_ns = 0;  // back-to-back unfenced rdtsc pair (the "plain" timer mode)
   double steady_clock_pair_ns = 0;  // cost of two std::chrono::steady_clock::now() calls, for comparison
 };
 inline TimerOverhead measure_timer_overhead(double ns_per_tick, int n = 200000) {
@@ -110,6 +111,13 @@ inline TimerOverhead measure_timer_overhead(double ns_per_tick, int n = 200000) 
   o.p99_ticks = d[d.size() * 99 / 100];
   o.median_ns = o.median_ticks * ns_per_tick;
   o.p99_ns = o.p99_ticks * ns_per_tick;
+  for (int i = 0; i < n; ++i) {
+    const std::uint64_t a = tsc_now();
+    const std::uint64_t b = tsc_now();
+    d[static_cast<std::size_t>(i)] = static_cast<std::uint32_t>(b - a);
+  }
+  std::sort(d.begin(), d.end());
+  o.plain_median_ns = d[d.size() / 2] * ns_per_tick;
   const double t0 = mono_raw_seconds();
   const int reps = 200000;
   for (int i = 0; i < reps; ++i) {
