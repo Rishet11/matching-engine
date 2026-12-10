@@ -13,9 +13,11 @@ add_executable(me_tests
   test_differential.cpp
   test_spsc_ring.cpp
   test_hdr_histogram.cpp
+  test_itch.cpp
 )
 find_package(Threads REQUIRED)
-target_link_libraries(me_tests PRIVATE me GTest::gtest_main Threads::Threads)
+find_package(ZLIB REQUIRED)
+target_link_libraries(me_tests PRIVATE me GTest::gtest_main Threads::Threads ZLIB::ZLIB)
 gtest_discover_tests(me_tests DISCOVERY_MODE PRE_TEST PROPERTIES LABELS unit)
 
 # Standalone differential runner for long runs.
