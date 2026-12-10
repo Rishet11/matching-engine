@@ -119,23 +119,22 @@ inline std::string to_string(const Command& c) {
 
 // ---- Sinks: engines are templates over any type with `void on_event(const Event&)` ----
 
-// Discards events but keeps cheap counters so the optimizer cannot drop the work.
+// Discards events but keeps cheap counters so the optimizer cannot drop the work. Branch-free on
+// purpose: the event type is data-dependent and unpredictable, and a switch here would charge every
+// engine for mispredicts that belong to the consumer of the events, not to matching.
 struct CountingSink {
   std::uint64_t events = 0;
-  std::uint64_t fills = 0;
   std::uint64_t filled_qty = 0;
-  std::uint64_t rests = 0;
-  std::uint64_t cancels = 0;
-  std::uint64_t rejects = 0;
+  std::uint64_t by_type[4] = {0, 0, 0, 0};  // indexed by EventType
   void on_event(const Event& e) noexcept {
     ++events;
-    switch (e.type) {
-      case EventType::Fill: ++fills; filled_qty += e.qty; break;
-      case EventType::Rested: ++rests; break;
-      case EventType::Cancelled: ++cancels; break;
-      case EventType::Rejected: ++rejects; break;
-    }
+    ++by_type[static_cast<unsigned>(e.type) & 3u];
+    filled_qty += static_cast<std::uint64_t>(e.qty) * (e.type == EventType::Fill);
   }
+  std::uint64_t rests() const noexcept { return by_type[0]; }
+  std::uint64_t fills() const noexcept { return by_type[1]; }
+  std::uint64_t cancels() const noexcept { return by_type[2]; }
+  std::uint64_t rejects() const noexcept { return by_type[3]; }
   void reset() noexcept { *this = CountingSink{}; }
 };
 

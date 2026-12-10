@@ -50,7 +50,7 @@ TEST(Sinks, CountingAndRecording) {
   c.on_event(Event::fill(1, 2, Side::Buy, 100, 5));
   c.on_event(Event::rested(1, Side::Buy, 100, 5, 1));
   EXPECT_EQ(c.events, 2u);
-  EXPECT_EQ(c.fills, 1u);
+  EXPECT_EQ(c.fills(), 1u);
   EXPECT_EQ(c.filled_qty, 5u);
   RecordingSink r;
   r.on_event(Event::cancelled(1, Side::Buy, 100, 5, CancelReason::User));
