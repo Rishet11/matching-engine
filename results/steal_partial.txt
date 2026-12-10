@@ -1,0 +1,5 @@
+stages=sys,hiccup,ring,itch_ablation steal_ticks_all_cpus_during_run=0
+stages=ring steal_ticks_all_cpus_during_run=0
+stages=ring steal_ticks_all_cpus_during_run=0
+stages=ring steal_ticks_all_cpus_during_run=0
+stages=sys steal_ticks_all_cpus_during_run=0

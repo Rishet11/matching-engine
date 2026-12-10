@@ -1,0 +1,33 @@
+{
+  "label": "AMD EPYC 7003 cloud VM (8 vCPU, KVM)",
+  "cpu_model": "AMD EPYC 7003 (Milan)",
+  "vcpus": "8",
+  "threads_per_core": "1",
+  "cores_per_socket": "8",
+  "hypervisor": "KVM",
+  "l1d": "128 KiB (4 instances)",
+  "l2": "2 MiB (4 instances)",
+  "l3": "16 MiB (1 instance)",
+  "cpu_flags_of_interest": [
+    "constant_tsc",
+    "nonstop_tsc",
+    "tsc_known_freq",
+    "avx2",
+    "bmi2",
+    "rdtscp",
+    "popcnt"
+  ],
+  "memory_gb": 15.6,
+  "kernel": "6.1.102",
+  "os": "Ubuntu 24.04.5 LTS",
+  "compiler": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "cmake": "cmake version 4.5.1",
+  "build_type": "Release",
+  "cxx_flags_release": "-O3 -DNDEBUG",
+  "march_native": "ON",
+  "extra_flags": "-march=native -Wall -Wextra ...; Release = -O3 -DNDEBUG",
+  "transparent_hugepage": "always [madvise] never",
+  "clocksource": "kvm-clock",
+  "date_utc": "2026-12-10T10:43:43Z",
+  "git_commit": "43aee2c"
+}

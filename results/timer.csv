@@ -1,0 +1,6 @@
+tsc_ghz,1.0000
+ns_per_tick,1.000003
+timer_overhead_fenced_median_ns,30.00
+timer_overhead_fenced_p99_ns,31.00
+timer_overhead_plain_rdtsc_median_ns,10.00
+clock_gettime_pair_ns,59.24
