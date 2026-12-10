@@ -1,0 +1,10 @@
+{
+  "checkpoints_compared": 15,
+  "stock_lines_compared": 133341,
+  "distinct_stocks": 8891,
+  "snapshot_mismatches": 0,
+  "message_types_compared": 18,
+  "count_mismatches": {},
+  "total_messages": "70442358",
+  "match": true
+}

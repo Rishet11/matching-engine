@@ -1,0 +1,8 @@
+variant=E input=/tmp/data/itch/12302019.NASDAQ_ITCH50.gz
+messages=70442358 stocks_in_directory=8906 bytes_read=2181033679 truncated=0
+size_mismatches=0 bad_side=0 anomalies{dup_ref=0 unknown_ref=0 over_reduce=0 zero_add=0} crossed_adds=371
+live_orders_final=1722657 peak_live_orders=1736957 adds=37619725 growth_events=0
+levels_at_end: in_band=310302 in_fallback=422619  fallback_level_creations=5830382 reanchors=13477
+seconds: total=34.762 read=8.244 snapshot=2.133 parse_book=24.384  steal_ticks=0
+throughput: total=2.03 Mmsg/s   parse+book(excl. read)=2.89 Mmsg/s   (346.2 ns/msg)
+msg counts: A=30317621 C=23122 D=28733958 E=1189619 F=1034545 H=8924 I=1077476 J=13 K=3 L=215095 P=277873 Q=8914 R=8906 S=3 U=6267559 V=1 X=1269785 Y=8941 
