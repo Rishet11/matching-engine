@@ -1,0 +1,25 @@
+{
+  "checkpoints_compared": 13,
+  "checkpoint_indices": [
+    20000000,
+    40000000,
+    60000000,
+    80000000,
+    100000000,
+    120000000,
+    140000000,
+    160000000,
+    180000000,
+    200000000,
+    220000000,
+    240000000,
+    260000000
+  ],
+  "stock_lines_compared": 115580,
+  "distinct_stocks": 8891,
+  "snapshot_mismatches": 0,
+  "message_types_compared": 18,
+  "count_mismatches": {},
+  "total_messages": "268744780",
+  "match": true
+}

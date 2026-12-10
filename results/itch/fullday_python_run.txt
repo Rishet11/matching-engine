@@ -1,0 +1,15 @@
+  [   45.8s] 20,000,000 messages, 1,681,261 live orders
+  [   95.7s] 40,000,000 messages, 1,686,579 live orders
+  [  141.8s] 60,000,000 messages, 1,729,949 live orders
+  [  189.4s] 80,000,000 messages, 1,746,900 live orders
+  [  236.7s] 100,000,000 messages, 1,759,999 live orders
+  [  281.8s] 120,000,000 messages, 1,765,455 live orders
+  [  329.3s] 140,000,000 messages, 1,783,096 live orders
+  [  383.4s] 160,000,000 messages, 1,789,576 live orders
+  [  431.2s] 180,000,000 messages, 1,793,525 live orders
+  [  481.4s] 200,000,000 messages, 1,791,444 live orders
+  [  529.1s] 220,000,000 messages, 1,791,679 live orders
+  [  576.2s] 240,000,000 messages, 1,820,555 live orders
+  [  625.9s] 260,000,000 messages, 1,912,093 live orders
+messages=268,744,780 size_mismatches=0 anomalies={} live_orders_final=0 leftover_bytes=0 elapsed=645.9s (0.42 Mmsg/s)
+python_seconds=646
