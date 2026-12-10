@@ -36,6 +36,7 @@ struct OrderNode {
 
 template <class Node>
 struct NewDeleteAlloc {
+  static constexpr bool kFreesIndividually = true;  // owner must destroy every live node
   explicit NewDeleteAlloc(std::size_t /*capacity*/) {}
   Node* create() { return new Node(); }
   void destroy(Node* n) noexcept { delete n; }
@@ -44,6 +45,7 @@ struct NewDeleteAlloc {
 
 template <class Node>
 struct PoolAlloc {
+  static constexpr bool kFreesIndividually = false;  // chunks are released wholesale
   explicit PoolAlloc(std::size_t capacity) : pool_(capacity) {}
   Node* create() { return pool_.create(); }
   void destroy(Node* n) noexcept { pool_.destroy(n); }
@@ -58,6 +60,7 @@ struct PoolAlloc {
 struct StdListQueue {
   using Node = OrderNode;
   struct Ctx {
+    static constexpr bool kDrain = false;  // std::list frees its own nodes
     explicit Ctx(std::size_t /*capacity*/) {}
     std::size_t growth_count() const noexcept { return 0; }
   };
@@ -95,6 +98,7 @@ struct IntrusiveQueue {
   };
   using Handle = Node*;
   struct Ctx {
+    static constexpr bool kDrain = AllocT<Node>::kFreesIndividually;  // nodes still queued at teardown must be freed
     explicit Ctx(std::size_t capacity) : alloc(capacity) {}
     std::size_t growth_count() const noexcept { return alloc.growth_count(); }
     AllocT<Node> alloc;

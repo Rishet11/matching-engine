@@ -48,6 +48,12 @@ class Matcher {
   explicit Matcher(const EngineConfig& cfg = {})
       : cfg_(cfg), levels_(cfg), ctx_(cfg.expected_orders), ids_(cfg.expected_orders) {}
 
+  ~Matcher() {
+    if constexpr (S::Ctx::kDrain) drain();
+  }
+  Matcher(const Matcher&) = delete;
+  Matcher& operator=(const Matcher&) = delete;
+
   template <class Sink>
   void process(const Command& c, Sink& sink) {
     switch (c.type) {
@@ -120,6 +126,16 @@ class Matcher {
   }
 
  private:
+  // Frees every node still resting (needed only when nodes come from plain new/delete).
+  void drain() {
+    for (Side s : {Side::Buy, Side::Sell}) {
+      while (Level* l = levels_.best(s)) {
+        while (!l->q.empty()) l->q.pop_front(ctx_);
+        levels_.release(s, *l);
+      }
+    }
+  }
+
   bool price_ok(Price p) const noexcept { return p >= cfg_.min_price && p <= cfg_.max_price; }
 
   template <class Sink>
