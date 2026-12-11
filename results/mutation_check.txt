@@ -1,28 +1,28 @@
 # mutation check: each injected bug must make the differential run fail
-# date_utc=2026-12-10T10:34:55Z commit=6feb00f compiler=g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
-[ 1] KILLED   fill executes at taker limit price instead of maker price
+# date_utc=2026-12-11T19:54:51Z commit=7b54932 compiler=g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+[ 1] KILLED   (exit code 1) fill executes at taker limit price instead of maker price
        FAILED at command 13 (seed 1): Limit{id=13 B px=10003 qty=300}
-[ 2] KILLED   crossing test off by one (px >= limit stops, i.e. equal prices do not trade)
+[ 2] KILLED   (exit code 1) crossing test off by one (px >= limit stops, i.e. equal prices do not trade)
        FAILED at command 14 (seed 1): Limit{id=14 S px=10003 qty=83}
-[ 3] KILLED   LIFO instead of FIFO within a level (intrusive queue pushes at head)
+[ 3] KILLED   (exit code 1) LIFO instead of FIFO within a level (intrusive queue pushes at head)
        FAILED at command 20 (seed 1): Market{id=20 B px=0 qty=61}
-[ 4] KILLED   cancel forgets to reduce level total
+[ 4] KILLED   (exit code 1) cancel forgets to reduce level total
        FAILED at command 76 (seed 1): Modify{id=63 B px=10000 qty=100}
-[ 5] KILLED   partial maker fill forgets to reduce the maker's quantity
+[ 5] KILLED   (exit code 1) partial maker fill forgets to reduce the maker's quantity
        FAILED at command 16 (seed 1): Limit{id=16 S px=10003 qty=58}
-[ 6] KILLED   array levels: best level not recomputed when it empties
-       
-[ 7] KILLED   flat hash map: backward-shift condition inverted (loses colliding keys)
+[ 6] KILLED   (killed by signal 11 (SIGSEGV)) array levels: best level not recomputed when it empties
+       no differential mismatch reported; process killed by signal 11 (SIGSEGV)
+[ 7] KILLED   (exit code 1) flat hash map: backward-shift condition inverted (loses colliding keys)
        FAILED at command 29999 (seed 1): Ioc{id=20465 S px=9969 qty=300}
-[ 8] KILLED   modify keeps time priority when only the quantity changes (not re-queued)
+[ 8] KILLED   (exit code 1) modify keeps time priority when only the quantity changes (not re-queued)
        FAILED at command 150 (seed 1): Limit{id=136 S px=9995 qty=100}
-[ 9] KILLED   IOC remainder rests instead of being cancelled
+[ 9] KILLED   (exit code 1) IOC remainder rests instead of being cancelled
        FAILED at command 3 (seed 1): Ioc{id=4 B px=10005 qty=100}
-[10] KILLED   market remainder reported with wrong quantity
+[10] KILLED   (exit code 1) market remainder reported with wrong quantity
        FAILED at command 28971 (seed 1): Market{id=19564 B px=0 qty=330318}
-[11] KILLED   duplicate id check missing for market orders
+[11] KILLED   (exit code 1) duplicate id check missing for market orders
        FAILED at command 4981 (seed 1): Market{id=812 S px=0 qty=100}
-[12] KILLED   object pool: freed node is not unlinked from id map (stale handle)
-       
+[12] KILLED   (killed by signal 11 (SIGSEGV)) object pool: freed node is not unlinked from id map (stale handle)
+       no differential mismatch reported; process killed by signal 11 (SIGSEGV)
 
 12/12 mutants killed
