@@ -261,7 +261,7 @@ Benchmarks and tools are built by default (`-DME_BUILD_BENCH=OFF` to skip); `-ma
 ITCH replay of the real file:
 
 ```bash
-build/tools/itch_replay --input data/12302019.NASDAQ_ITCH50.gz --variant E --cpu 2     # whole day
+build/tools/itch_replay --input data/12302019.NASDAQ_ITCH50.gz --variant E --cpu 2     # whole day (variant P = parse only)
 build/tools/itch_replay --input data/12302019.NASDAQ_ITCH50.gz --end-ts 10:30 --checkpoint-every 5000000 \
         --snapshot snap.tsv --counts counts.tsv                                    # prefix + snapshots
 scripts/run_itch_check.sh                                                           # full C++ vs Python cross-check
@@ -742,7 +742,7 @@ scripts/run_itch_check.sh                 # C++ vs independent Python over the 1
 FULL=1 scripts/run_itch_check.sh          # same, whole day (Python takes ~11 min)
 
 # 4. benchmarks -> results/*.csv, results/itch/*.json, results/summary.json, results/tables.md, results/charts/*.png
-scripts/run_benchmarks.sh                 # ~40 min on the reference VM; QUICK=1 for a smoke run
+scripts/run_benchmarks.sh                 # about an hour on the reference VM; QUICK=1 for a smoke run
 python3 scripts/update_readme.py          # splice results/tables.md into the tables of this README
 ```
 

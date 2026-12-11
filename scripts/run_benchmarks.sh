@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs every benchmark and writes CSV/JSON/PNG into results/.
-#   scripts/run_benchmarks.sh            full run (~25 min on the reference VM; needs the ITCH day file for the ITCH stages)
+#   scripts/run_benchmarks.sh            full run (~60 min on the reference VM; needs the ITCH day file for the ITCH stages)
 #   QUICK=1 scripts/run_benchmarks.sh    small smoke run (synthetic stages only, few runs)
 #   ONLY=hiccup,itch_ablation scripts/run_benchmarks.sh    run just some stages
 #                                         (names: sys hiccup latency throughput alloc ring itch_full itch_ablation)
@@ -100,21 +100,22 @@ fi
 
 if [ -z "${QUICK:-}" ] && [ -f "$GZ" ]; then
   if want itch_full; then
-    echo "== ITCH full-day replay (final engine E)"
+    echo "== ITCH full-day replay (final engine E, plus the parse-only pass P)"
     snap itch_full before
     if [ -f "$RAW" ]; then
       heavy "$BUILD/tools/itch_replay" --input "$RAW" --variant E --cpu "$CPU" --json "$R/itch/fullday_raw_E.json" | tee "$R/itch/fullday_raw_E.txt"
+      heavy "$BUILD/tools/itch_replay" --input "$RAW" --variant P --cpu "$CPU" --json "$R/itch/fullday_raw_P.json" | tee "$R/itch/fullday_raw_P.txt"
     fi
     heavy "$BUILD/tools/itch_replay" --input "$GZ" --variant E --cpu "$CPU" --json "$R/itch/fullday_gz_E.json" | tee "$R/itch/fullday_gz_E.txt"
     snap itch_full after
   fi
   if want itch_ablation; then
-    echo "== ITCH ablation on the first 70M messages (to 10:30), variants A-E, $ITCH_RUNS runs each (round-robin order)"
+    echo "== ITCH ablation on the first 70M messages (to 10:30): parse-only pass P and variants A-E, $ITCH_RUNS runs each (round-robin order)"
     rm -f "$R"/itch/ablation_*
     SRC=$RAW; [ -f "$RAW" ] || SRC=$GZ
     snap itch_ablation before
     for run in $(seq 1 "$ITCH_RUNS"); do
-      for v in A B C D E; do
+      for v in P A B C D E; do
         heavy "$BUILD/tools/itch_replay" --input "$SRC" --end-ts 10:30 --variant $v --cpu "$CPU" --json "$R/itch/ablation_${v}_run${run}.json" > /dev/null
       done
     done

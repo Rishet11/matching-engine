@@ -8,6 +8,7 @@
 
 #include "itch_builder.hpp"
 #include "me/itch/reader.hpp"
+#include "me/itch/parse_only.hpp"
 #include "me/itch/replay.hpp"
 
 using namespace me;
@@ -291,6 +292,40 @@ TYPED_TEST(ItchBookTest, SubPennyAndFarPricesStayCorrect) {
   c.del(1, 1);
   r.feed(c.bytes());
   EXPECT_EQ(r.book.top(1).bid, 1u);
+}
+
+// The parse-only "book" (itch_replay --variant P) must see exactly the same stream as a real book:
+// identical per-type counts, and a checksum that depends on the decoded fields.
+// (`::Run`: inside a TEST body the unqualified name finds testing::Test::Run() first.)
+TEST(ItchParseOnly, SeesTheSameMessagesAsARealBook) {
+  ItchBuilder b;
+  b.directory(1, "AAA");
+  b.add(10, 1, 'B', 100, "AAA", 1000000);
+  b.add(11, 1, 'S', 50, "AAA", 1000100, true);
+  b.executed(10, 1, 30);
+  b.cancel(11, 1, 10);
+  b.replace(10, 12, 1, 70, 999900);
+  b.del(12, 1);
+  b.trade(1);
+  ::Run<ItchVariantE> real;
+  ::Run<ParseOnlyBook> parse;
+  real.feed(b.bytes());
+  parse.feed(b.bytes());
+  EXPECT_EQ(parse.rep.counts().total, real.rep.counts().total);
+  for (int t = 0; t < 256; ++t) EXPECT_EQ(parse.rep.counts().by_type[t], real.rep.counts().by_type[t]) << "type " << t;
+  EXPECT_EQ(parse.book.adds(), real.book.adds());
+  EXPECT_EQ(parse.book.live_orders(), 0u);  // it keeps no book
+  ItchBuilder b2;  // same shape, different payload -> different checksum
+  b2.directory(1, "AAA");
+  b2.add(10, 1, 'B', 100, "AAA", 1000001);
+  ::Run<ParseOnlyBook> other;
+  other.feed(b2.bytes());
+  ItchBuilder b3;
+  b3.directory(1, "AAA");
+  b3.add(10, 1, 'B', 100, "AAA", 1000002);
+  ::Run<ParseOnlyBook> other2;
+  other2.feed(b3.bytes());
+  EXPECT_NE(other.book.checksum(), other2.book.checksum());
 }
 
 // Randomized differential: every ITCH storage variant must agree with a trivially simple model.

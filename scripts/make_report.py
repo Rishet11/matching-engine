@@ -260,7 +260,7 @@ def main():
     cc = load_json("itch/itch_crosscheck.json")
     if cc:
         itch["crosscheck"] = cc
-    for tag in ("fullday_raw_E", "fullday_gz_E"):
+    for tag in ("fullday_raw_E", "fullday_raw_P", "fullday_gz_E"):
         j = load_json(f"itch/{tag}.json")
         if j:
             itch[tag] = j
@@ -291,6 +291,22 @@ def main():
                          f"{m / base:.2f}x", "" if prev is None else f"{m / prev:.2f}x"])
             prev = m
         tables["itch_ablation"] = md_table(["variant", "M msg/s (parse+book)", "ns/msg", "run range (M/s)", "vs A", "vs previous row"], body)
+    # parse-only pass (variant P): framing + validation + counting + field decoding, no book
+    split = []
+    if "P" in itch.get("ablation", {}):
+        pns = itch["ablation"]["P"]["ns_per_msg"]
+        pm = itch["ablation"]["P"]["messages"] / 1e6
+        split.append([f"first {pm:.1f} M messages (to 10:30): parse only (P)", f"{pns:.0f}", "", "", ""])
+        for v in "ABCDE":
+            if v in itch["ablation"]:
+                tot = itch["ablation"][v]["ns_per_msg"]
+                split.append([f"  + book, variant {v}", f"{pns:.0f}", f"{tot:.0f}", f"{tot - pns:.0f}", f"{100 * pns / tot:.0f} %"])
+    if "fullday_raw_P" in itch and "fullday_raw_E" in itch:
+        pns, ens = itch["fullday_raw_P"]["ns_per_msg_parse_book"], itch["fullday_raw_E"]["ns_per_msg_parse_book"]
+        split.append([f"whole day ({itch['fullday_raw_P']['messages'] / 1e6:.1f} M messages), raw file, variant E", f"{pns:.0f}", f"{ens:.0f}", f"{ens - pns:.0f}", f"{100 * pns / ens:.0f} %"])
+    if split:
+        tables["itch_parse_split"] = md_table(
+            ["workload", "parse only ns/msg", "parse + book ns/msg", "book only ns/msg (difference)", "parse share of the total"], split)
     fd = [(n, itch[t]) for n, t in (("raw file (8.25 GB, page cache + disk)", "fullday_raw_E"), ("gzip file (3.52 GB, inflate with zlib)", "fullday_gz_E")) if t in itch]
     if fd:
         tables["itch_fullday"] = md_table(

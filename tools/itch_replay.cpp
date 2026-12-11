@@ -1,7 +1,7 @@
 // itch_replay: streams an ITCH 5.0 file (raw or .gz), rebuilds the per-stock order books with the
 // optimized book structures and reports counts, throughput and (optionally) periodic snapshots.
 //
-//   itch_replay --input 12302019.NASDAQ_ITCH50.gz|.raw [--variant A|B|C|D|E] [--expected-orders N]
+//   itch_replay --input 12302019.NASDAQ_ITCH50.gz|.raw [--variant A|B|C|D|E|P] [--expected-orders N]
 //               [--max-messages N] [--end-ts HH:MM[:SS]] [--checkpoint-every N]
 //               [--snapshot out.tsv] [--counts out.tsv] [--json out.json] [--cpu K]
 //
@@ -17,6 +17,7 @@
 
 #include "me/bench/timer.hpp"
 #include "me/itch/reader.hpp"
+#include "me/itch/parse_only.hpp"
 #include "me/itch/replay.hpp"
 
 using namespace me;
@@ -125,6 +126,9 @@ int run(const Args& a) {
               snapshot_seconds, pb, (unsigned long long)(cpu1.steal - cpu0.steal), load1, foreign_busy);
   std::printf("throughput: total=%.2f Mmsg/s   parse+book(excl. read)=%.2f Mmsg/s   (%.1f ns/msg)\n",
               static_cast<double>(c.total) / total / 1e6, static_cast<double>(c.total) / pb / 1e6, pb * 1e9 / static_cast<double>(c.total));
+  if constexpr (requires(const Book& b) { b.checksum(); })
+    std::printf("parse_only_checksum=%016llx (decoded fields folded in; keeps the decode from being optimized away)\n",
+                (unsigned long long)book.checksum());
   std::printf("msg counts: ");
   for (int t = 0; t < 256; ++t)
     if (c.by_type[t]) std::printf("%c=%llu ", t, (unsigned long long)c.by_type[t]);
@@ -182,7 +186,7 @@ int main(int argc, char** argv) {
     }
   }
   if (a.input.empty()) {
-    std::fprintf(stderr, "usage: itch_replay --input FILE [--variant A|B|C|D|E] [options]\n");
+    std::fprintf(stderr, "usage: itch_replay --input FILE [--variant A|B|C|D|E|P] [options]\n");
     return 2;
   }
   try {
@@ -191,6 +195,7 @@ int main(int argc, char** argv) {
     if (a.variant == "C") return run<ItchVariantC>(a);
     if (a.variant == "D") return run<ItchVariantD>(a);
     if (a.variant == "E") return run<ItchVariantE>(a);
+    if (a.variant == "P") return run<ParseOnlyBook>(a);  // framing + validation + field decoding, no book
   } catch (const std::exception& e) {
     std::fprintf(stderr, "error: %s\n", e.what());
     return 1;
