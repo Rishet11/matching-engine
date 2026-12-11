@@ -4,9 +4,17 @@
 //  narrow  price band of 20,000 ticks, order prices within a few hundred ticks of
 //          a slowly random-walking mid, ~2k resting orders. Everything stays in L1/L2;
 //          this is the friendliest case for array-indexed levels.
-//  wide    price band of 1,000,000 ticks (64 MB of level slots), offsets x40, ~50k+
+//  wide    price band of 1,000,000 ticks (64 MB of level slots), offsets x40, ~20k
 //          resting orders spread over thousands of levels per side: working set
 //          far beyond L2, so cache misses show up (array levels no longer look free).
+//          The generator's controller turns cancels into limit orders whenever the book holds
+//          fewer than target_live/8 orders, so target_live (and the rate of book-sweeping market
+//          orders, which empty one side of the book) must be chosen so that the live book stays
+//          above that threshold from the end of the warm-up on; otherwise the "mix" is a ramp-up
+//          of mostly limit orders. (The first version used target_live=400000: the book never got
+//          past ~54k orders, the timed stream was 74 % limit / 1 % cancel.) With the values below
+//          the timed stream has the same 50/25/10/10/5 mix as narrow; scripts/make_report.py prints
+//          the measured per-type shares next to the latency table.
 #pragma once
 
 #include <algorithm>
@@ -36,7 +44,8 @@ inline bool make_scenario(const std::string& name, std::uint64_t seed, Scenario&
     out.gen.mid_start = 500'000;
     out.gen.walk_margin = 50'000;
     out.gen.offset_mult = 40;
-    out.gen.target_live = 400'000;
+    out.gen.target_live = 40'000;
+    out.gen.p_big_market = 0.00002;  // a sweep that empties one side of a ~20k-order book is rare, not every ~10k commands
     return true;
   }
   return false;

@@ -141,15 +141,18 @@ def main():
             by[(r["scenario"], r["variant"], r["op"])].append(r)
         for sc in ("narrow", "wide"):
             body = []
+            tot = sum(int(by[(sc, "ref", op)][0]["count"]) for op in ("limit", "market", "ioc", "cancel", "modify") if by.get((sc, "ref", op)))
             for op in ("limit", "market", "ioc", "cancel", "modify"):
                 for v in ("ref", "E"):
                     rs = by.get((sc, v, op))
                     if rs:
-                        body.append([op, VARIANT_SHORT[v], fnum(int(rs[0]["count"])), fnum(med([float(r["p50_ns"]) for r in rs])),
+                        body.append([op, VARIANT_SHORT[v], fnum(int(rs[0]["count"])), f"{100.0 * int(rs[0]['count']) / tot:.1f} %",
+                                     fnum(med([float(r["p50_ns"]) for r in rs])),
                                      fnum(med([float(r["p99_ns"]) for r in rs])), fnum(med([float(r["p99.9_ns"]) for r in rs]))])
             if body:
-                tables[f"latency_by_type_{sc}"] = md_table(["op", "engine", "count/run", "p50 ns", "p99 ns", "p99.9 ns"], body,
-                                                           ["l", "l", "r", "r", "r", "r"])
+                summary.setdefault("mix", {})[sc] = {op: int(by[(sc, "ref", op)][0]["count"]) / tot for op in ("limit", "market", "ioc", "cancel", "modify") if by.get((sc, "ref", op))}
+                tables[f"latency_by_type_{sc}"] = md_table(["op", "engine", "count/run", "share of timed orders", "p50 ns", "p99 ns", "p99.9 ns"], body,
+                                                           ["l", "l", "r", "r", "r", "r", "r"])
 
     # ------------------------------------------------------------------ throughput + allocs
     tp = rows("throughput_runs.csv")
