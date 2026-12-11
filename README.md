@@ -16,9 +16,21 @@ real data.
 in the Results section)
 
 <!-- BEGIN:headline -->
+|  | Result |
+| :--- | :--- |
+| Per-order latency, final engine, narrow synthetic stream (service time, p50 / p99 / p99.9) | **60 / 120 / 281 ns** (fenced timer; ~30 ns of timer cost included, not subtracted; every value is quantised to ~10 ns) |
+| Same, wide stream (price band 1,000,000 ticks, steady state) | **70 / 200 / 391 ns** |
+| Throughput, final engine, narrow / wide | **30.1 / 20.4 M orders/s** |
+| Speed-up over the naive reference engine, narrow / wide | **2.8x / 3.4x** (ablation tables: each step measured) |
+| Heap allocations on the hot path (final engine, timed region) | **0 / 0** (narrow / wide; counting `operator new`, the program fails otherwise) |
+| ITCH 5.0, full day, 268,744,780 messages | **3.07 M msg/s** parse + book (326 ns/msg, of which 17 ns/msg is parsing alone (59.2 M msg/s)) (1.08 M msg/s wall-clock including gzip inflation, reported separately) |
+| ITCH book vs independent Python parser | **0 mismatches** at 15 checkpoints over the first 70.4 M messages (10:30 prefix) and **0 mismatches** at 13 checkpoints over the whole 268.7 M-message day (top of book and totals of every stock, plus per-type counts) |
+| Differential tests (reference vs variants A-E) | 5/5 runs of 10 M commands (default x2 seeds, tiny-band, invalid-heavy, modify-heavy): identical event streams; 12/12 injected bugs caught |
+| Tests | 433 unit/property tests pass on Release and under ASan + UBSan; the SPSC ring tests are TSan-clean |
 <!-- END:headline -->
 
 <!-- BEGIN:targets -->
+Targets: **p99 < 1 us per order is met** (120 ns narrow, 200 ns wide; timer cost included, timings quantised to ~10 ns). **>= 10x throughput over the naive engine is NOT met** (2.8x narrow / 3.4x wide) - see [Honest notes](#honest-notes-and-limitations) for why and what was and was not established. The optional Java `exchange-core` comparison was skipped.
 <!-- END:targets -->
 
 Contents
@@ -154,7 +166,9 @@ Four independent layers, strongest first.
    a partial maker fill that forgets to reduce the maker's quantity, best-level not recomputed, a broken hash-map shift, a modify that keeps priority, an IOC remainder that
    rests, a market remainder reported with the wrong quantity, a missing duplicate-id check, a stale
    pool handle) and requires the differential run to fail for each. All 12 are killed
-   (`results/mutation_check.txt`); the first version of the generator let one survive (the market-remainder
+   (`results/mutation_check.txt`, which prints how each one died): 10 by a reported differential mismatch,
+   and 2 (the stale best level and the stale pool handle) by the run crashing with SIGSEGV before a mismatch
+   could be reported - caught, but by a crash rather than by the oracle. The first version of the generator let one survive (the market-remainder
    quantity), which is why it now injects rare book-sweeping market orders. The shadow model itself has
    negative tests (`Fixture.Rejects...`) showing that it fails on a time-priority violation, a fill at the
    wrong price, a missed match, and so on.
@@ -270,7 +284,8 @@ Source of the data: `https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/12302019.NASDAQ_I
   guest, so *whether the two vCPUs share a physical SMT sibling is unknown* and the cross-thread numbers may
   or may not include SMT interference.
 * **Timing.** Per-order latency is `lfence; rdtsc` before and `rdtscp; lfence` after each `process()` call.
-  The TSC runs at 1.000 GHz here (1 tick = 1 ns), so the clock resolution is 1 ns. The fenced timer pair has
+  The TSC is exposed at 1.000 GHz (1 tick = 1 ns), but on this VM it advances in steps of ~10 ticks, so
+  every latency below is **quantised to ~10 ns** (measured in `me_bench info`, Timer table). The fenced timer pair has
   its own cost of about 30 ns (10 ns for an unfenced `rdtsc` pair), **measured and reported but not
   subtracted** - it is part of every latency number below, which is therefore slightly pessimistic for
   p50. Samples go to a pre-faulted array and the histogram (HdrHistogram-style, 3 significant digits)
@@ -287,9 +302,18 @@ Source of the data: `https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/12302019.NASDAQ_I
   on a fixed schedule and latency is measured from the *intended* send time, so a backlog shows up in the tail.
 * **Workloads.** `narrow`: 20,000-tick band, orders within a few hundred ticks of a drifting mid, about 2k
   resting orders - everything fits in L1/L2 and array levels are at their best. `wide`: 1,000,000-tick
-  band (64 MB of level slots), thousands of levels per side, ~25k resting on average (54k at peak) - the
-  working set is far beyond L2. The mix is 50/25/10/10/5 % limit/cancel/modify/market/IOC. Real ITCH data
-  is the third workload (ITCH replay ablation).
+  band (64 MB of level slots), ~1,800 levels per side and ~19k resting orders on average over the timed
+  window (the book is already at that size when the untimed warm-up ends, so the timed part is steady
+  state, not a ramp-up) - the working set is far beyond L2. In both, the *timed* mix is 50/25/10/10/5 %
+  limit/cancel/modify/market/IOC, as measured by `me_stream_stats` on the exact benchmark streams (table
+  below). Real ITCH data is the third workload (ITCH replay ablation).
+
+<!-- BEGIN:streams -->
+| workload | resting orders at the end of the warm-up | resting orders over the timed window: avg (min-max) | price levels with resting orders: bid / ask (avg) | limit | cancel | modify | market | IOC |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| narrow | 3,077 | 1,926 (166-3,730) | 93 / 96 | 50.7 % | 24.3 % | 10.0 % | 10.0 % | 5.0 % |
+| wide | 17,810 | 19,345 (6,345-23,230) | 1,926 / 1,757 | 50.0 % | 25.1 % | 10.0 % | 10.0 % | 5.0 % |
+<!-- END:streams -->
 
 ## Results
 
@@ -309,6 +333,10 @@ details: [`results/system.json`](results/system.json)).
 | Fenced timer pair, p99 | 31 ns |
 | Plain `rdtsc` pair, median | 10 ns |
 | Two `clock_gettime(CLOCK_MONOTONIC)` calls (vDSO) | 59 ns |
+| **TSC step** (counter advances in steps of this size; every timing below is quantised to it) | **10 ticks = 10 ns** |
+| Sweep: reads separated by 0-~100 ns of work (1,999,942 samples): share of deltas that are exact multiples of the step | 95.1 % (only 13 distinct delta values) |
+| Back-to-back `rdtsc` reads: smallest non-zero delta / share that returned the same value | 10 ticks / 0.0 % |
+| Most common back-to-back deltas (ticks: share of reads) | 10: 87.2 %, 20: 10.7 %, 11: 1.7 %, 21: 0.4 % |
 <!-- END:timer -->
 
 ### Per-order latency (service time, flat-out replay, nanoseconds)
@@ -322,12 +350,12 @@ Median over 7 runs per variant, 3.5 M timed orders per run after a 500 k warm-up
 <!-- BEGIN:latency_fenced_narrow -->
 | variant | p50 | p90 | p99 | p99.9 | p99.99 | p99 run range |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| naive reference | 110 | 180 | 271 | 441 | 11,431 | 270-330 |
-| A  map levels + std::list + unordered_map | 110 | 190 | 281 | 441 | 11,311 | 280-291 |
-| B  + array levels (bitmap) | 81 | 140 | 220 | 410 | 9,543 | 210-301 |
-| C  + intrusive list (new/delete) | 80 | 140 | 211 | 391 | 10,743 | 210-230 |
-| D  + object pool | 80 | 130 | 191 | 361 | 10,135 | 190-200 |
-| E  + flat hash id map (final) | 60 | 90 | 120 | 291 | 8,543 | 111-120 |
+| naive reference | 110 | 180 | 280 | 521 | 11,759 | 280-281 |
+| A  map levels + std::list + unordered_map | 110 | 190 | 281 | 420 | 12,207 | 280-290 |
+| B  + array levels (bitmap) | 81 | 150 | 230 | 421 | 11,903 | 210-241 |
+| C  + intrusive list (new/delete) | 80 | 140 | 210 | 371 | 10,623 | 210-210 |
+| D  + object pool | 80 | 130 | 191 | 360 | 9,871 | 190-200 |
+| E  + flat hash id map (final) | 60 | 90 | 120 | 281 | 8,239 | 120-120 |
 <!-- END:latency_fenced_narrow -->
 
 **Wide workload**
@@ -335,12 +363,12 @@ Median over 7 runs per variant, 3.5 M timed orders per run after a 500 k warm-up
 <!-- BEGIN:latency_fenced_wide -->
 | variant | p50 | p90 | p99 | p99.9 | p99.99 | p99 run range |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| naive reference | 130 | 301 | 461 | 1,122 | 13,527 | 451-551 |
-| A  map levels + std::list + unordered_map | 130 | 351 | 581 | 1,453 | 14,583 | 531-811 |
-| B  + array levels (bitmap) | 80 | 221 | 361 | 892 | 12,551 | 331-511 |
-| C  + intrusive list (new/delete) | 70 | 220 | 371 | 741 | 11,599 | 350-521 |
-| D  + object pool | 70 | 190 | 281 | 741 | 11,703 | 251-341 |
-| E  + flat hash id map (final) | 60 | 120 | 190 | 441 | 9,679 | 171-220 |
+| naive reference | 171 | 311 | 481 | 852 | 12,015 | 471-491 |
+| A  map levels + std::list + unordered_map | 180 | 340 | 521 | 831 | 11,807 | 521-531 |
+| B  + array levels (bitmap) | 120 | 201 | 341 | 681 | 11,143 | 340-351 |
+| C  + intrusive list (new/delete) | 111 | 200 | 331 | 651 | 10,967 | 331-350 |
+| D  + object pool | 110 | 190 | 320 | 672 | 10,735 | 320-331 |
+| E  + flat hash id map (final) | 70 | 120 | 200 | 391 | 2,065 | 180-210 |
 <!-- END:latency_fenced_wide -->
 
 ![latency percentiles](results/charts/latency_percentiles.png)
@@ -352,12 +380,12 @@ the headline):
 <!-- BEGIN:latency_plain_narrow -->
 | variant | p50 | p90 | p99 | p99.9 | p99.99 | p99 run range |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| naive reference | 80 | 150 | 250 | 431 | 12,143 | 240-270 |
-| A  map levels + std::list + unordered_map | 80 | 151 | 251 | 421 | 12,287 | 250-271 |
-| B  + array levels (bitmap) | 50 | 110 | 181 | 341 | 9,951 | 180-190 |
-| C  + intrusive list (new/delete) | 50 | 101 | 180 | 330 | 9,327 | 171-190 |
-| D  + object pool | 40 | 91 | 160 | 311 | 8,943 | 160-161 |
-| E  + flat hash id map (final) | 20 | 50 | 81 | 140 | 1,322 | 81-90 |
+| naive reference | 80 | 141 | 231 | 381 | 11,727 | 231-251 |
+| A  map levels + std::list + unordered_map | 71 | 151 | 250 | 381 | 11,983 | 241-251 |
+| B  + array levels (bitmap) | 50 | 110 | 180 | 321 | 11,271 | 180-181 |
+| C  + intrusive list (new/delete) | 50 | 101 | 171 | 311 | 11,471 | 171-180 |
+| D  + object pool | 40 | 90 | 151 | 271 | 11,127 | 150-160 |
+| E  + flat hash id map (final) | 20 | 50 | 81 | 130 | 772 | 81-90 |
 <!-- END:latency_plain_narrow -->
 
 Per operation type (final engine vs reference, fenced timer). The mixes differ because the generator keeps
@@ -366,33 +394,33 @@ the live book near a target size: the narrow stream is 51 % limit / 24 % cancel 
 modify/market/IOC shares.
 
 <!-- BEGIN:latency_by_type_narrow -->
-| op | engine | count/run | p50 ns | p99 ns | p99.9 ns |
-| :--- | :--- | ---: | ---: | ---: | ---: |
-| limit | reference | 1,774,362 | 100 | 231 | 401 |
-| limit | E +flat map | 1,774,362 | 50 | 100 | 281 |
-| market | reference | 349,751 | 70 | 270 | 521 |
-| market | E +flat map | 349,751 | 60 | 121 | 461 |
-| ioc | reference | 175,262 | 70 | 340 | 491 |
-| ioc | E +flat map | 175,262 | 51 | 131 | 281 |
-| cancel | reference | 851,191 | 130 | 230 | 401 |
-| cancel | E +flat map | 851,191 | 70 | 100 | 280 |
-| modify | reference | 349,434 | 181 | 341 | 581 |
-| modify | E +flat map | 349,434 | 90 | 131 | 331 |
+| op | engine | count/run | share of timed orders | p50 ns | p99 ns | p99.9 ns |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| limit | reference | 1,774,362 | 50.7 % | 100 | 241 | 470 |
+| limit | E +flat map | 1,774,362 | 50.7 % | 50 | 100 | 270 |
+| market | reference | 349,751 | 10.0 % | 70 | 280 | 941 |
+| market | E +flat map | 349,751 | 10.0 % | 60 | 121 | 431 |
+| ioc | reference | 175,262 | 5.0 % | 70 | 341 | 541 |
+| ioc | E +flat map | 175,262 | 5.0 % | 51 | 131 | 290 |
+| cancel | reference | 851,191 | 24.3 % | 130 | 240 | 571 |
+| cancel | E +flat map | 851,191 | 24.3 % | 70 | 100 | 251 |
+| modify | reference | 349,434 | 10.0 % | 181 | 350 | 801 |
+| modify | E +flat map | 349,434 | 10.0 % | 90 | 131 | 300 |
 <!-- END:latency_by_type_narrow -->
 
 <!-- BEGIN:latency_by_type_wide -->
-| op | engine | count/run | p50 ns | p99 ns | p99.9 ns |
-| :--- | :--- | ---: | ---: | ---: | ---: |
-| limit | reference | 2,586,474 | 130 | 421 | 1,092 |
-| limit | E +flat map | 2,586,474 | 60 | 161 | 411 |
-| market | reference | 350,021 | 50 | 251 | 561 |
-| market | E +flat map | 350,021 | 60 | 150 | 471 |
-| ioc | reference | 175,128 | 60 | 310 | 491 |
-| ioc | E +flat map | 175,128 | 60 | 151 | 301 |
-| cancel | reference | 37,678 | 231 | 451 | 1,273 |
-| cancel | E +flat map | 37,678 | 100 | 171 | 702 |
-| modify | reference | 350,699 | 310 | 591 | 1,743 |
-| modify | E +flat map | 350,699 | 120 | 251 | 812 |
+| op | engine | count/run | share of timed orders | p50 ns | p99 ns | p99.9 ns |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| limit | reference | 1,748,905 | 50.0 % | 131 | 350 | 601 |
+| limit | E +flat map | 1,748,905 | 50.0 % | 60 | 170 | 360 |
+| market | reference | 349,625 | 10.0 % | 150 | 601 | 941 |
+| market | E +flat map | 349,625 | 10.0 % | 81 | 231 | 361 |
+| ioc | reference | 175,279 | 5.0 % | 60 | 260 | 451 |
+| ioc | E +flat map | 175,279 | 5.0 % | 50 | 140 | 290 |
+| cancel | reference | 876,936 | 25.1 % | 230 | 431 | 1,162 |
+| cancel | E +flat map | 876,936 | 25.1 % | 100 | 191 | 421 |
+| modify | reference | 349,255 | 10.0 % | 321 | 571 | 1,353 |
+| modify | E +flat map | 349,255 | 10.0 % | 120 | 240 | 501 |
 <!-- END:latency_by_type_wide -->
 
 ### Throughput and ablation (synthetic streams)
@@ -407,12 +435,12 @@ engine's row is exactly 0.000 and the program exits non-zero if it ever is not.
 <!-- BEGIN:throughput_narrow -->
 | variant | M orders/s | ns/order | run range (M/s) | vs reference | vs previous row | heap allocs/order |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| naive reference | 10.57 | 94.6 | 10.2-10.8 | 1.00x |  | 1.128 |
-| A  map levels + std::list + unordered_map | 10.47 | 95.5 | 10.3-10.7 | 0.99x | 0.99x | 1.128 |
-| B  + array levels (bitmap) | 15.13 | 66.1 | 14.3-15.6 | 1.43x | 1.44x | 1.084 |
-| C  + intrusive list (new/delete) | 15.27 | 65.5 | 13.8-15.6 | 1.44x | 1.01x | 1.084 |
-| D  + object pool | 17.49 | 57.2 | 16.8-17.8 | 1.65x | 1.15x | 0.542 |
-| E  + flat hash id map (final) | 29.32 | 34.1 | 28.6-30.0 | 2.77x | 1.68x | 0.000 |
+| naive reference | 10.78 | 92.8 | 10.0-10.9 | 1.00x |  | 1.128 |
+| A  map levels + std::list + unordered_map | 10.61 | 94.3 | 9.9-10.9 | 0.98x | 0.98x | 1.128 |
+| B  + array levels (bitmap) | 15.26 | 65.5 | 14.2-15.7 | 1.42x | 1.44x | 1.084 |
+| C  + intrusive list (new/delete) | 15.78 | 63.4 | 15.5-16.2 | 1.46x | 1.03x | 1.084 |
+| D  + object pool | 17.60 | 56.8 | 17.2-18.0 | 1.63x | 1.12x | 0.542 |
+| E  + flat hash id map (final) | 30.11 | 33.2 | 29.7-30.2 | 2.79x | 1.71x | 0.000 |
 <!-- END:throughput_narrow -->
 
 **Wide workload**
@@ -420,12 +448,12 @@ engine's row is exactly 0.000 and the program exits non-zero if it ever is not.
 <!-- BEGIN:throughput_wide -->
 | variant | M orders/s | ns/order | run range (M/s) | vs reference | vs previous row | heap allocs/order |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| naive reference | 5.03 | 198.8 | 4.8-5.1 | 1.00x |  | 1.674 |
-| A  map levels + std::list + unordered_map | 4.91 | 203.7 | 3.1-5.3 | 0.98x | 0.98x | 1.674 |
-| B  + array levels (bitmap) | 7.67 | 130.3 | 7.0-8.1 | 1.52x | 1.56x | 1.571 |
-| C  + intrusive list (new/delete) | 7.60 | 131.6 | 7.3-7.9 | 1.51x | 0.99x | 1.571 |
-| D  + object pool | 8.18 | 122.2 | 7.9-8.3 | 1.63x | 1.08x | 0.785 |
-| E  + flat hash id map (final) | 18.23 | 54.9 | 16.6-19.3 | 3.62x | 2.23x | 0.000 |
+| naive reference | 5.97 | 167.5 | 5.7-6.0 | 1.00x |  | 1.260 |
+| A  map levels + std::list + unordered_map | 5.71 | 175.1 | 5.6-5.8 | 0.96x | 0.96x | 1.260 |
+| B  + array levels (bitmap) | 10.08 | 99.2 | 9.7-10.3 | 1.69x | 1.77x | 1.133 |
+| C  + intrusive list (new/delete) | 10.13 | 98.7 | 10.0-10.4 | 1.70x | 1.00x | 1.133 |
+| D  + object pool | 10.80 | 92.6 | 10.5-10.9 | 1.81x | 1.07x | 0.566 |
+| E  + flat hash id map (final) | 20.42 | 49.0 | 18.9-20.8 | 3.42x | 1.89x | 0.000 |
 <!-- END:throughput_wide -->
 
 ![throughput ablation](results/charts/ablation_throughput.png)
@@ -443,38 +471,55 @@ A pinned spin loop that does nothing but read the TSC and record gaps shows how 
 away. Probe run before the ring/ITCH measurements, on the matching vCPU and the feeder vCPU.
 
 <!-- BEGIN:hiccups -->
+| vCPU | probe seconds | stalls >= 20 us | >= 100 us | >= 1 ms | >= 5 ms | longest stall (us) | time lost | stalls >= 20 us with a context switch | >= 1 ms with a context switch | context switches in probe (total) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 30 | 667 | 18 | 14 | 5 | 8,662 | 0.309 % | 17 | 0 | 17 |
+| 4 | 30 | 592 | 32 | 18 | 1 | 5,024 | 0.308 % | 20 | 0 | 21 |
+<!-- END:hiccups -->
+
+The context-switch columns count the probe thread's involuntary context switches (`getrusage`) that fell
+inside a stall. **None of the >= 1 ms stalls coincides with an in-guest context switch**, so they are not
+other guest processes preempting the probe: the vCPU itself was not running, i.e. descheduling on the host.
+All timed stages of this session ran one at a time under a lock with the rest of the guest idle (load
+average and steal before/after every stage: `results/load_log.csv`; steal stayed 0).
+
+For comparison, the first measurement session (kept in `results/first_session/`) recorded neither load nor
+context switches and probably overlapped with another project's 8-thread benchmarks on the same VM. It lost
+about three times as much time to stalls:
+
+<!-- BEGIN:hiccups_first_session -->
 | vCPU | probe seconds | stalls >= 20 us | >= 100 us | >= 1 ms | >= 5 ms | longest stall (us) | time lost |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 2 | 30 | 631 | 66 | 27 | 19 | 16,030 | 1.001 % |
 | 4 | 30 | 642 | 60 | 21 | 13 | 16,037 | 0.819 % |
-<!-- END:hiccups -->
+<!-- END:hiccups_first_session -->
 
 ### SPSC ring
 
-Narrow workload, 4096-slot ring, feeder on vCPU 4 and consumer (the matching thread) on vCPU 2, 11 runs per
+Narrow workload, 4096-slot ring, feeder on vCPU 4 and consumer (the matching thread) on vCPU 2, 7 runs per
 row, 2.5 M orders per run after a 500 k warm-up. **Throughput** rows use no per-order timer on either thread.
 
 <!-- BEGIN:ring_throughput -->
 | configuration | M orders/s (median) | run range (M/s) | runs | vs direct |
 | :--- | ---: | ---: | ---: | ---: |
-| direct: one thread, engine called straight from the array | 30.66 | 29.4-31.6 | 11 | 1.00x |
-| through the SPSC ring: feeder flat-out on another vCPU | 9.02 | 8.3-18.8 | 11 | 0.29x |
+| direct: one thread, engine called straight from the array | 28.82 | 27.5-29.1 | 7 | 1.00x |
+| through the SPSC ring: feeder flat-out on another vCPU | 9.04 | 8.7-9.3 | 7 | 0.31x |
 <!-- END:ring_throughput -->
 
 **Latency** rows use the fenced timer around every engine call (so ~30 ns of timer cost is included).
 "direct" is one thread, service time only. The open-loop rows release orders on a fixed schedule and measure
 from the *intended* send time to the end of matching, so any backlog is charged to latency; "service" is
 pop-to-done only. "runs at target" counts runs that sustained >= 99 % of the target arrival rate; the median
-columns are medians over all 11 runs, including the ones that fell behind.
+columns are medians over all 7 runs, including the ones that fell behind.
 
 <!-- BEGIN:ring -->
 | configuration | runs at target | latency p50 ns | p90 | p99 | p99 range over runs | p99.9 | service p50 ns | p99 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| direct (no ring): service time |  | 60 | 90 | 130 | 121-131 | 280 | 60 | 130 |
-| ring, 1 M/s arrivals (open loop) | 11/11 | 900 | 988 | 7,563 | 6,627-20,911 | 1,802,244 | 60 | 160 |
-| ring, 2 M/s arrivals (open loop) | 11/11 | 784 | 972 | 11,815 | 9,943-1,225,730 | 3,602,440 | 60 | 160 |
-| ring, 4 M/s arrivals (open loop) | 9/11 | 1,023 | 6,447 | 2,830,342 | 8,935-36,765,787 | 3,123,207 | 51 | 200 |
-| ring, 8 M/s arrivals (open loop) | 6/11 | 2,513 | 5,947 | 89,215 | 16,751-394,265,560 | 196,224 | 51 | 120 |
+| direct (no ring): service time |  | 60 | 90 | 120 | 111-120 | 311 | 60 | 120 |
+| ring, 1 M/s arrivals (open loop) | 7/7 | 543 | 681 | 6,491 | 4,663-8,191 | 45,215 | 60 | 171 |
+| ring, 2 M/s arrivals (open loop) | 7/7 | 503 | 628 | 8,155 | 7,291-10,271 | 1,585,155 | 60 | 131 |
+| ring, 4 M/s arrivals (open loop) | 7/7 | 510 | 713 | 10,679 | 8,631-1,969,156 | 127,679 | 60 | 131 |
+| ring, 8 M/s arrivals (open loop) | 1/7 | 124,256,566 | 240,124,503 | 260,440,714 | 13,535-292,815,579 | 262,275,727 | 60 | 211 |
 <!-- END:ring -->
 
 ![ring latency](results/charts/ring_latency.png)
@@ -483,31 +528,42 @@ The cross-vCPU probe (ping-pong of a cache line between the two pinned vCPUs, re
 the TSC offset it also estimates is reported and *not* subtracted from any latency):
 
 <!-- BEGIN:ring_skew -->
-| cross-vCPU probe (before each of 77 runs) | min | median | max |
+| cross-vCPU probe (before each of 49 runs) | min | median | max |
 | :--- | ---: | ---: | ---: |
-| TSC offset estimate, consumer minus producer (ns) | -65 | -20 | 45 |
-| one-way cache-line hand-off, half of a ping-pong round trip (ns) | 40 | 160 | 230 |
+| TSC offset estimate, consumer minus producer (ns) | -25 | -16 | 0 |
+| one-way cache-line hand-off, half of a ping-pong round trip (ns) | 85 | 100 | 110 |
 <!-- END:ring_skew -->
 
 * **Flat-out, the two-thread pipeline is slower than calling the engine directly** (table above: about a
-  third of the direct throughput in the median), and it is bimodal: some runs reach roughly twice the median
-  (see the range). The ring costs cross-core cache-line transfers (tail index, then slot payload, then the
-  head index back) and a cross-vCPU transfer takes 40-230 ns here, i.e. more than matching an order. A ring is
-  there to decouple the network/parse thread from the matching thread, not to speed matching up.
-* **At low arrival rates the typical order is matched about a microsecond after its intended send time**
-  (p50 and p90 columns), consistent with two to three dependent cross-core transfers plus the ~60 ns service
-  time. That is the cost of the hand-off.
-* **The p99 / p99.9 columns are dominated by the VM, not the ring.** The medians of p99 are in the
-  milliseconds at 4 M/s while the best run's p99 (left end of the range) is ~10 us; the hiccup table above shows
-  stalls of >= 1 ms on these vCPUs roughly once a second. A single 5 ms stall at 4 M/s delays
-  20 k orders. Do not read these tail figures as properties of the ring.
-* **8 M/s is at or beyond what this pipeline sustains:** with a fenced timer serialising the consumer, only
-  some runs keep up ("runs at target"); the rest fall behind for good and show tens to hundreds of
-  milliseconds of backlog. They are kept in the medians rather than excluded.
-* **Results moved between repeated invocations on the same VM** (the cross-vCPU probe itself drifts between
-  40 and 230 ns, as the guest's vCPUs are re-placed by the host), so treat the ring numbers as accurate to
-  about a factor of two, not to the digit. Whether the two vCPUs sit on SMT siblings of one physical core
-  is unknowable from inside the guest.
+  third of the direct throughput, 0.31x, with a tight run range). The ring costs cross-core cache-line
+  transfers (tail index, then slot payload, then the head index back), and one cross-vCPU hand-off takes
+  ~85-110 ns here (probe table), more than matching an order. A ring is there to decouple the
+  network/parse thread from the matching thread, not to speed matching up.
+* **At 1-4 M/s arrivals the typical order is matched about half a microsecond after its intended send
+  time** (p50 ~500-540 ns, p90 ~630-710 ns), consistent with a few dependent cross-core transfers plus the
+  ~60 ns service time. That is the cost of the hand-off.
+* **The p99 / p99.9 columns are set by vCPU stalls, not by the ring.** The median p99 is 6-11 us at 1-4 M/s,
+  and single runs reach milliseconds; the hiccup table shows 14-18 stalls of >= 1 ms per 30 s on these
+  vCPUs, and one 5 ms stall at 4 M/s delays ~20 k orders in an open-loop test. Do not read these tail
+  figures as properties of the ring.
+* **8 M/s is beyond what this pipeline sustains:** with a fenced timer serialising the consumer, only 1 of
+  7 runs kept up ("runs at target"); the rest fall behind for good and show hundreds of milliseconds of
+  backlog. They are kept in the medians rather than excluded. (The first session kept up in 6 of 11 runs at
+  8 M/s: the pipeline is at its limit there, and small differences decide whether a run keeps up.)
+* **First session vs this one.** The first, uninstrumented session (probably overlapping another project's
+  benchmarks) saw a bimodal flat-out throughput, a cross-vCPU hand-off drifting between 40 and 230 ns, and
+  a median p50 of ~0.8-1.0 us. The comparison below shows how much of that was the shared load. Whether the
+  two vCPUs sit on SMT siblings of one physical core is unknowable from inside the guest.
+
+<!-- BEGIN:ring_first_session -->
+| ring benchmark | first session (load not recorded; 11 runs per row) | this session (serialised; 7 runs per row) |
+| :--- | ---: | ---: |
+| flat-out ring throughput, median (range), M orders/s | 9.02 (8.3-18.8) | 9.04 (8.7-9.3) |
+| open-loop latency p50 / p99 / p99.9 (ns, medians over runs) at 1 M/s arrivals | 900 / 7,563 / 1,802,244 | 543 / 6,491 / 45,215 |
+| open-loop latency p50 / p99 / p99.9 (ns, medians over runs) at 2 M/s arrivals | 784 / 11,815 / 3,602,440 | 503 / 8,155 / 1,585,155 |
+| open-loop latency p50 / p99 / p99.9 (ns, medians over runs) at 4 M/s arrivals | 1,023 / 2,830,342 / 3,123,207 | 510 / 10,679 / 127,679 |
+| open-loop latency p50 / p99 / p99.9 (ns, medians over runs) at 8 M/s arrivals | 2,513 / 89,215 / 196,224 | 124,256,566 / 260,440,714 / 262,275,727 |
+<!-- END:ring_first_session -->
 
 ### ITCH replay (real data: NASDAQ TotalView-ITCH 5.0, 2019-12-30)
 
@@ -518,8 +574,8 @@ matters is the parse + book column; the wall-clock column is what a user of the 
 <!-- BEGIN:itch_fullday -->
 | input | messages | wall s | read (+inflate) s | parse + book s | M msg/s wall | M msg/s parse+book | ns/msg parse+book | peak live orders |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| raw file (8.25 GB, page cache + disk) | 268,744,780 | 107.7 | 15.7 | 92.0 | 2.50 | 2.92 | 342 | 1,924,078 |
-| gzip file (3.52 GB, inflate with zlib) | 268,744,780 | 145.2 | 52.8 | 92.4 | 1.85 | 2.91 | 344 | 1,924,078 |
+| raw file (8.25 GB, page cache + disk) | 268,744,780 | 141.5 | 54.1 | 87.5 | 1.90 | 3.07 | 326 | 1,924,078 |
+| gzip file (3.52 GB, inflate with zlib) | 268,744,780 | 248.2 | 151.7 | 96.5 | 1.08 | 2.78 | 359 | 1,924,078 |
 <!-- END:itch_fullday -->
 
 Per-type message counts for the whole day (identical in the C++ and Python parsers; written by the C++ replay,
@@ -590,16 +646,16 @@ difference between them is not established by this data.
 <!-- BEGIN:itch_ablation -->
 | variant | M msg/s (parse+book) | ns/msg | run range (M/s) | vs A | vs previous row |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| A  map levels + std::list + unordered_map | 1.76 | 568 | 1.53-1.83 | 1.00x |  |
-| B  + banded array levels | 2.13 | 470 | 2.01-2.23 | 1.21x | 1.21x |
-| C  + intrusive list (new/delete) | 2.29 | 437 | 2.19-2.39 | 1.30x | 1.08x |
-| D  + object pool | 2.22 | 451 | 2.16-2.36 | 1.26x | 0.97x |
-| E  + flat hash id map (final) | 2.93 | 341 | 2.71-3.17 | 1.67x | 1.32x |
+| A  map levels + std::list + unordered_map | 1.79 | 560 | 1.65-1.89 | 1.00x |  |
+| B  + banded array levels | 2.23 | 448 | 2.04-2.29 | 1.25x | 1.25x |
+| C  + intrusive list (new/delete) | 2.40 | 417 | 2.18-2.58 | 1.34x | 1.08x |
+| D  + object pool | 2.34 | 428 | 2.20-2.45 | 1.31x | 0.98x |
+| E  + flat hash id map (final) | 2.92 | 342 | 2.81-3.15 | 1.64x | 1.25x |
 <!-- END:itch_ablation -->
 
 ![ITCH ablation](results/charts/itch_ablation.png)
 
-On real data the final engine is **1.67x** variant A (see the table), a smaller factor than on the synthetic
+On real data the final engine is **1.64x** variant A (see the table), a smaller factor than on the synthetic
 streams. The run ranges separate A from B (the banded array levels) and D/C from E (the flat id map); the
 intrusive-list and pool steps (B, C, D) are within each other's noise here, i.e. this data does not show a
 benefit from the pool. The ITCH replay is dominated by cache misses on a table of up to 1.9 M live orders and
@@ -615,7 +671,7 @@ by parsing; that attribution is an inference (no profiler available), not a meas
   tails (several microseconds at p99.99, milliseconds at the max) are dominated by the VM, not by the engine - see
   "VM stalls" below.
 * **>= 10x throughput over the naive reference: NOT met.** The measured speed-up of the final engine over
-  the reference is 2.8x on the narrow workload and 3.6x on the wide one (throughput tables). The reference was
+  the reference is 2.8x on the narrow workload and 3.4x on the wide one (throughput tables). The reference was
   not tuned down to make the ratio look better: it is a sensible `std::map` + `std::list` +
   `std::unordered_map` engine whose working set fits in cache on these streams (it runs at ~10 M orders/s
   on the narrow stream), which is a much stronger baseline than a typical "naive" order book with linear
@@ -630,17 +686,18 @@ by parsing; that attribution is an inference (no profiler available), not a meas
   sit in a few hundred adjacent ticks, which is what the `narrow` workload is. The `wide` workload (64 MB of
   level slots, working set far beyond L2) and the real ITCH data (a dense array is not even possible there,
   so it uses banded levels, see Design) are the checks on that, which is why the ablation is shown on three
-  workloads and not just the friendly one. On the ITCH data the banded-array step is worth +21 % over
-  map levels (ITCH ablation table), against +44 % (narrow) and +56 % (wide) for the dense array on synthetic
+  workloads and not just the friendly one. On the ITCH data the banded-array step is worth +25 % over
+  map levels (ITCH ablation table), against +44 % (narrow) and +77 % (wide) for the dense array on synthetic
   flow: still a real gain on real data, but a smaller one.
 
 **VM stalls.** This is a shared 8-vCPU KVM guest. The hiccup probe (table in Results, `results/hiccups.csv`)
-spins on the TSC on a pinned vCPU and counts gaps in which the vCPU simply was not running: on the probed
-vCPUs it lost roughly 1 % of the time, with 21-27 stalls of >= 1 ms and 13-19 stalls of >= 5 ms (longest 16 ms)
-per 30 s. Those stalls are invisible in p50/p99 of the closed-loop runs (they hit a handful of orders per
-second) but they set the p99.99 and max of those runs, and they dominate the *open-loop* ring latency tail:
-one 5 ms stall at 4 M orders/s delays ~20,000 orders. That is why the ring table shows the run-to-run range of
-p99 next to the median and why some p99/p99.9 values are milliseconds although the service time is ~60 ns.
+spins on the TSC on a pinned vCPU and counts gaps in which the vCPU was not running: in the final, serialised
+session it lost about 0.3 % of the time, with 14-18 stalls of >= 1 ms and 1-5 of >= 5 ms (longest 8.7 ms)
+per 30 s, and none of the >= 1 ms stalls coincided with an in-guest context switch - so they come from the
+host, not from other processes in the guest. (The first session, which probably overlapped another
+project's benchmarks, lost ~1 %, with 13-19 stalls of >= 5 ms; it is kept in `results/first_session/` for
+comparison.) Those stalls are invisible in p50/p99 of the closed-loop runs (they hit a handful of orders per
+second) but they set the p99.99 and max of those runs, and they dominate the *open-loop* ring latency tail.
 Run-to-run variance is real and is shown, not hidden. `steal` as reported by `/proc/stat` was zero
 throughout, but the hypervisor may simply not export it, so a zero is not proof of a quiet host (the hiccup
 probe says otherwise).
@@ -676,9 +733,11 @@ physical core (SMT sibling) on the host cannot be known from inside the guest.
   are kept in the book as published, not "matched".
 * The ITCH ablation uses banded levels (512 one-cent ticks plus a map fallback) as the "array" step,
   because a dense array is impossible for ~9,000 symbols with `uint32` prices.
-* The throughput of the full-day replay is memory-latency bound (random order-reference lookups into a
-  table of millions of entries); software prefetching or huge pages would be the obvious next step and are
-  **not** implemented. That attribution is, again, an inference.
+* Parsing is not the bottleneck: a parse-only pass (variant `P`: same framing and decoding, no book) runs
+  at 17 ns/msg (59 M msg/s) against 326 ns/msg for parse + book, so ~95 % of the replay time is book
+  maintenance. That this is mostly cache misses (random order-reference lookups into a table of up to
+  1.9 M live orders) is an inference, not a profiler measurement; software prefetching or huge pages would be
+  the obvious next step and are **not** implemented.
 
 **Not done / out of scope.**
 
@@ -699,6 +758,9 @@ Every figure below is a median or count taken from a file under `results/` (late
 bare metal and not Apple silicon.
 
 <!-- BEGIN:resume -->
+> Built a C++20 limit-order-book matching engine (price-time priority; limit/market/IOC/cancel/modify) with bitmap-indexed array levels, intrusive lists, an object pool and a flat hash id map: **p99 120 ns per order** (synthetic flow, one pinned vCPU of an AMD EPYC cloud VM; timings quantised to ~10 ns, ~30 ns timer overhead included), **30.1 M orders/s, 2.8x / 3.4x the throughput of a `std::map`-based reference** (narrow / wide workload; ablated one change at a time; zero hot-path heap allocations proven with a counting allocator). Differential-tested against the reference on 10M-order streams; unit tests ASan/UBSan-clean and a TSan-clean SPSC ring; replays a full 268.7M-message NASDAQ ITCH 5.0 day at 3.07 M msg/s (parse + book) with 0 mismatches at 13 checkpoints across the full day (top of book per symbol and per-type counts) against an independent Python parser.
+>
+> (The 120 ns p99 is the narrow synthetic workload, the wide workload is 200 ns; the throughput gain is below the 10x target, see the honest notes above.)
 <!-- END:resume -->
 
 ## Reproducing everything
