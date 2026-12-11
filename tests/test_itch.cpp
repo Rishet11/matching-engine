@@ -313,7 +313,9 @@ TEST(ItchParseOnly, SeesTheSameMessagesAsARealBook) {
   parse.feed(b.bytes());
   EXPECT_EQ(parse.rep.counts().total, real.rep.counts().total);
   for (int t = 0; t < 256; ++t) EXPECT_EQ(parse.rep.counts().by_type[t], real.rep.counts().by_type[t]) << "type " << t;
-  EXPECT_EQ(parse.book.adds(), real.book.adds());
+  // A real book also counts the add half of a replace ('U'); the parse-only book counts add messages only.
+  EXPECT_EQ(parse.book.adds(), parse.rep.counts().by_type['A'] + parse.rep.counts().by_type['F']);
+  EXPECT_EQ(real.book.adds(), parse.book.adds() + real.rep.counts().by_type['U']);
   EXPECT_EQ(parse.book.live_orders(), 0u);  // it keeps no book
   ItchBuilder b2;  // same shape, different payload -> different checksum
   b2.directory(1, "AAA");
