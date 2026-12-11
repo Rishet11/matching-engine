@@ -6,139 +6,179 @@
 | Fenced timer pair, p99 | 31 ns |
 | Plain `rdtsc` pair, median | 10 ns |
 | Two `clock_gettime(CLOCK_MONOTONIC)` calls (vDSO) | 59 ns |
+| **TSC step** (counter advances in steps of this size; every timing below is quantised to it) | **10 ticks = 10 ns** |
+| Sweep: reads separated by 0-~100 ns of work (1,999,942 samples): share of deltas that are exact multiples of the step | 95.1 % (only 13 distinct delta values) |
+| Back-to-back `rdtsc` reads: smallest non-zero delta / share that returned the same value | 10 ticks / 0.0 % |
+| Most common back-to-back deltas (ticks: share of reads) | 10: 87.2 %, 20: 10.7 %, 11: 1.7 %, 21: 0.4 % |
 <!-- END:timer -->
+
+<!-- BEGIN:streams -->
+| workload | resting orders at the end of the warm-up | resting orders over the timed window: avg (min-max) | price levels with resting orders: bid / ask (avg) | limit | cancel | modify | market | IOC |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| narrow | 3,077 | 1,926 (166-3,730) | 93 / 96 | 50.7 % | 24.3 % | 10.0 % | 10.0 % | 5.0 % |
+| wide | 17,810 | 19,345 (6,345-23,230) | 1,926 / 1,757 | 50.0 % | 25.1 % | 10.0 % | 10.0 % | 5.0 % |
+<!-- END:streams -->
 
 <!-- BEGIN:latency_fenced_narrow -->
 | variant | p50 | p90 | p99 | p99.9 | p99.99 | p99 run range |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| naive reference | 110 | 180 | 271 | 441 | 11,431 | 270-330 |
-| A  map levels + std::list + unordered_map | 110 | 190 | 281 | 441 | 11,311 | 280-291 |
-| B  + array levels (bitmap) | 81 | 140 | 220 | 410 | 9,543 | 210-301 |
-| C  + intrusive list (new/delete) | 80 | 140 | 211 | 391 | 10,743 | 210-230 |
-| D  + object pool | 80 | 130 | 191 | 361 | 10,135 | 190-200 |
-| E  + flat hash id map (final) | 60 | 90 | 120 | 291 | 8,543 | 111-120 |
+| naive reference | 110 | 180 | 280 | 521 | 11,759 | 280-281 |
+| A  map levels + std::list + unordered_map | 110 | 190 | 281 | 420 | 12,207 | 280-290 |
+| B  + array levels (bitmap) | 81 | 150 | 230 | 421 | 11,903 | 210-241 |
+| C  + intrusive list (new/delete) | 80 | 140 | 210 | 371 | 10,623 | 210-210 |
+| D  + object pool | 80 | 130 | 191 | 360 | 9,871 | 190-200 |
+| E  + flat hash id map (final) | 60 | 90 | 120 | 281 | 8,239 | 120-120 |
 <!-- END:latency_fenced_narrow -->
 
 <!-- BEGIN:latency_fenced_wide -->
 | variant | p50 | p90 | p99 | p99.9 | p99.99 | p99 run range |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| naive reference | 130 | 301 | 461 | 1,122 | 13,527 | 451-551 |
-| A  map levels + std::list + unordered_map | 130 | 351 | 581 | 1,453 | 14,583 | 531-811 |
-| B  + array levels (bitmap) | 80 | 221 | 361 | 892 | 12,551 | 331-511 |
-| C  + intrusive list (new/delete) | 70 | 220 | 371 | 741 | 11,599 | 350-521 |
-| D  + object pool | 70 | 190 | 281 | 741 | 11,703 | 251-341 |
-| E  + flat hash id map (final) | 60 | 120 | 190 | 441 | 9,679 | 171-220 |
+| naive reference | 171 | 311 | 481 | 852 | 12,015 | 471-491 |
+| A  map levels + std::list + unordered_map | 180 | 340 | 521 | 831 | 11,807 | 521-531 |
+| B  + array levels (bitmap) | 120 | 201 | 341 | 681 | 11,143 | 340-351 |
+| C  + intrusive list (new/delete) | 111 | 200 | 331 | 651 | 10,967 | 331-350 |
+| D  + object pool | 110 | 190 | 320 | 672 | 10,735 | 320-331 |
+| E  + flat hash id map (final) | 70 | 120 | 200 | 391 | 2,065 | 180-210 |
 <!-- END:latency_fenced_wide -->
 
 <!-- BEGIN:latency_plain_narrow -->
 | variant | p50 | p90 | p99 | p99.9 | p99.99 | p99 run range |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| naive reference | 80 | 150 | 250 | 431 | 12,143 | 240-270 |
-| A  map levels + std::list + unordered_map | 80 | 151 | 251 | 421 | 12,287 | 250-271 |
-| B  + array levels (bitmap) | 50 | 110 | 181 | 341 | 9,951 | 180-190 |
-| C  + intrusive list (new/delete) | 50 | 101 | 180 | 330 | 9,327 | 171-190 |
-| D  + object pool | 40 | 91 | 160 | 311 | 8,943 | 160-161 |
-| E  + flat hash id map (final) | 20 | 50 | 81 | 140 | 1,322 | 81-90 |
+| naive reference | 80 | 141 | 231 | 381 | 11,727 | 231-251 |
+| A  map levels + std::list + unordered_map | 71 | 151 | 250 | 381 | 11,983 | 241-251 |
+| B  + array levels (bitmap) | 50 | 110 | 180 | 321 | 11,271 | 180-181 |
+| C  + intrusive list (new/delete) | 50 | 101 | 171 | 311 | 11,471 | 171-180 |
+| D  + object pool | 40 | 90 | 151 | 271 | 11,127 | 150-160 |
+| E  + flat hash id map (final) | 20 | 50 | 81 | 130 | 772 | 81-90 |
 <!-- END:latency_plain_narrow -->
 
 <!-- BEGIN:latency_by_type_narrow -->
-| op | engine | count/run | p50 ns | p99 ns | p99.9 ns |
-| :--- | :--- | ---: | ---: | ---: | ---: |
-| limit | reference | 1,774,362 | 100 | 231 | 401 |
-| limit | E +flat map | 1,774,362 | 50 | 100 | 281 |
-| market | reference | 349,751 | 70 | 270 | 521 |
-| market | E +flat map | 349,751 | 60 | 121 | 461 |
-| ioc | reference | 175,262 | 70 | 340 | 491 |
-| ioc | E +flat map | 175,262 | 51 | 131 | 281 |
-| cancel | reference | 851,191 | 130 | 230 | 401 |
-| cancel | E +flat map | 851,191 | 70 | 100 | 280 |
-| modify | reference | 349,434 | 181 | 341 | 581 |
-| modify | E +flat map | 349,434 | 90 | 131 | 331 |
+| op | engine | count/run | share of timed orders | p50 ns | p99 ns | p99.9 ns |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| limit | reference | 1,774,362 | 50.7 % | 100 | 241 | 470 |
+| limit | E +flat map | 1,774,362 | 50.7 % | 50 | 100 | 270 |
+| market | reference | 349,751 | 10.0 % | 70 | 280 | 941 |
+| market | E +flat map | 349,751 | 10.0 % | 60 | 121 | 431 |
+| ioc | reference | 175,262 | 5.0 % | 70 | 341 | 541 |
+| ioc | E +flat map | 175,262 | 5.0 % | 51 | 131 | 290 |
+| cancel | reference | 851,191 | 24.3 % | 130 | 240 | 571 |
+| cancel | E +flat map | 851,191 | 24.3 % | 70 | 100 | 251 |
+| modify | reference | 349,434 | 10.0 % | 181 | 350 | 801 |
+| modify | E +flat map | 349,434 | 10.0 % | 90 | 131 | 300 |
 <!-- END:latency_by_type_narrow -->
 
 <!-- BEGIN:latency_by_type_wide -->
-| op | engine | count/run | p50 ns | p99 ns | p99.9 ns |
-| :--- | :--- | ---: | ---: | ---: | ---: |
-| limit | reference | 2,586,474 | 130 | 421 | 1,092 |
-| limit | E +flat map | 2,586,474 | 60 | 161 | 411 |
-| market | reference | 350,021 | 50 | 251 | 561 |
-| market | E +flat map | 350,021 | 60 | 150 | 471 |
-| ioc | reference | 175,128 | 60 | 310 | 491 |
-| ioc | E +flat map | 175,128 | 60 | 151 | 301 |
-| cancel | reference | 37,678 | 231 | 451 | 1,273 |
-| cancel | E +flat map | 37,678 | 100 | 171 | 702 |
-| modify | reference | 350,699 | 310 | 591 | 1,743 |
-| modify | E +flat map | 350,699 | 120 | 251 | 812 |
+| op | engine | count/run | share of timed orders | p50 ns | p99 ns | p99.9 ns |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| limit | reference | 1,748,905 | 50.0 % | 131 | 350 | 601 |
+| limit | E +flat map | 1,748,905 | 50.0 % | 60 | 170 | 360 |
+| market | reference | 349,625 | 10.0 % | 150 | 601 | 941 |
+| market | E +flat map | 349,625 | 10.0 % | 81 | 231 | 361 |
+| ioc | reference | 175,279 | 5.0 % | 60 | 260 | 451 |
+| ioc | E +flat map | 175,279 | 5.0 % | 50 | 140 | 290 |
+| cancel | reference | 876,936 | 25.1 % | 230 | 431 | 1,162 |
+| cancel | E +flat map | 876,936 | 25.1 % | 100 | 191 | 421 |
+| modify | reference | 349,255 | 10.0 % | 321 | 571 | 1,353 |
+| modify | E +flat map | 349,255 | 10.0 % | 120 | 240 | 501 |
 <!-- END:latency_by_type_wide -->
 
 <!-- BEGIN:throughput_narrow -->
 | variant | M orders/s | ns/order | run range (M/s) | vs reference | vs previous row | heap allocs/order |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| naive reference | 10.57 | 94.6 | 10.2-10.8 | 1.00x |  | 1.128 |
-| A  map levels + std::list + unordered_map | 10.47 | 95.5 | 10.3-10.7 | 0.99x | 0.99x | 1.128 |
-| B  + array levels (bitmap) | 15.13 | 66.1 | 14.3-15.6 | 1.43x | 1.44x | 1.084 |
-| C  + intrusive list (new/delete) | 15.27 | 65.5 | 13.8-15.6 | 1.44x | 1.01x | 1.084 |
-| D  + object pool | 17.49 | 57.2 | 16.8-17.8 | 1.65x | 1.15x | 0.542 |
-| E  + flat hash id map (final) | 29.32 | 34.1 | 28.6-30.0 | 2.77x | 1.68x | 0.000 |
+| naive reference | 10.78 | 92.8 | 10.0-10.9 | 1.00x |  | 1.128 |
+| A  map levels + std::list + unordered_map | 10.61 | 94.3 | 9.9-10.9 | 0.98x | 0.98x | 1.128 |
+| B  + array levels (bitmap) | 15.26 | 65.5 | 14.2-15.7 | 1.42x | 1.44x | 1.084 |
+| C  + intrusive list (new/delete) | 15.78 | 63.4 | 15.5-16.2 | 1.46x | 1.03x | 1.084 |
+| D  + object pool | 17.60 | 56.8 | 17.2-18.0 | 1.63x | 1.12x | 0.542 |
+| E  + flat hash id map (final) | 30.11 | 33.2 | 29.7-30.2 | 2.79x | 1.71x | 0.000 |
 <!-- END:throughput_narrow -->
 
 <!-- BEGIN:throughput_wide -->
 | variant | M orders/s | ns/order | run range (M/s) | vs reference | vs previous row | heap allocs/order |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| naive reference | 5.03 | 198.8 | 4.8-5.1 | 1.00x |  | 1.674 |
-| A  map levels + std::list + unordered_map | 4.91 | 203.7 | 3.1-5.3 | 0.98x | 0.98x | 1.674 |
-| B  + array levels (bitmap) | 7.67 | 130.3 | 7.0-8.1 | 1.52x | 1.56x | 1.571 |
-| C  + intrusive list (new/delete) | 7.60 | 131.6 | 7.3-7.9 | 1.51x | 0.99x | 1.571 |
-| D  + object pool | 8.18 | 122.2 | 7.9-8.3 | 1.63x | 1.08x | 0.785 |
-| E  + flat hash id map (final) | 18.23 | 54.9 | 16.6-19.3 | 3.62x | 2.23x | 0.000 |
+| naive reference | 5.97 | 167.5 | 5.7-6.0 | 1.00x |  | 1.260 |
+| A  map levels + std::list + unordered_map | 5.71 | 175.1 | 5.6-5.8 | 0.96x | 0.96x | 1.260 |
+| B  + array levels (bitmap) | 10.08 | 99.2 | 9.7-10.3 | 1.69x | 1.77x | 1.133 |
+| C  + intrusive list (new/delete) | 10.13 | 98.7 | 10.0-10.4 | 1.70x | 1.00x | 1.133 |
+| D  + object pool | 10.80 | 92.6 | 10.5-10.9 | 1.81x | 1.07x | 0.566 |
+| E  + flat hash id map (final) | 20.42 | 49.0 | 18.9-20.8 | 3.42x | 1.89x | 0.000 |
 <!-- END:throughput_wide -->
 
 <!-- BEGIN:ring_throughput -->
 | configuration | M orders/s (median) | run range (M/s) | runs | vs direct |
 | :--- | ---: | ---: | ---: | ---: |
-| direct: one thread, engine called straight from the array | 30.66 | 29.4-31.6 | 11 | 1.00x |
-| through the SPSC ring: feeder flat-out on another vCPU | 9.02 | 8.3-18.8 | 11 | 0.29x |
+| direct: one thread, engine called straight from the array | 28.82 | 27.5-29.1 | 7 | 1.00x |
+| through the SPSC ring: feeder flat-out on another vCPU | 9.04 | 8.7-9.3 | 7 | 0.31x |
 <!-- END:ring_throughput -->
 
 <!-- BEGIN:ring_skew -->
-| cross-vCPU probe (before each of 77 runs) | min | median | max |
+| cross-vCPU probe (before each of 49 runs) | min | median | max |
 | :--- | ---: | ---: | ---: |
-| TSC offset estimate, consumer minus producer (ns) | -65 | -20 | 45 |
-| one-way cache-line hand-off, half of a ping-pong round trip (ns) | 40 | 160 | 230 |
+| TSC offset estimate, consumer minus producer (ns) | -25 | -16 | 0 |
+| one-way cache-line hand-off, half of a ping-pong round trip (ns) | 85 | 100 | 110 |
 <!-- END:ring_skew -->
 
 <!-- BEGIN:ring -->
 | configuration | runs at target | latency p50 ns | p90 | p99 | p99 range over runs | p99.9 | service p50 ns | p99 |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| direct (no ring): service time |  | 60 | 90 | 130 | 121-131 | 280 | 60 | 130 |
-| ring, 1 M/s arrivals (open loop) | 11/11 | 900 | 988 | 7,563 | 6,627-20,911 | 1,802,244 | 60 | 160 |
-| ring, 2 M/s arrivals (open loop) | 11/11 | 784 | 972 | 11,815 | 9,943-1,225,730 | 3,602,440 | 60 | 160 |
-| ring, 4 M/s arrivals (open loop) | 9/11 | 1,023 | 6,447 | 2,830,342 | 8,935-36,765,787 | 3,123,207 | 51 | 200 |
-| ring, 8 M/s arrivals (open loop) | 6/11 | 2,513 | 5,947 | 89,215 | 16,751-394,265,560 | 196,224 | 51 | 120 |
+| direct (no ring): service time |  | 60 | 90 | 120 | 111-120 | 311 | 60 | 120 |
+| ring, 1 M/s arrivals (open loop) | 7/7 | 543 | 681 | 6,491 | 4,663-8,191 | 45,215 | 60 | 171 |
+| ring, 2 M/s arrivals (open loop) | 7/7 | 503 | 628 | 8,155 | 7,291-10,271 | 1,585,155 | 60 | 131 |
+| ring, 4 M/s arrivals (open loop) | 7/7 | 510 | 713 | 10,679 | 8,631-1,969,156 | 127,679 | 60 | 131 |
+| ring, 8 M/s arrivals (open loop) | 1/7 | 124,256,566 | 240,124,503 | 260,440,714 | 13,535-292,815,579 | 262,275,727 | 60 | 211 |
 <!-- END:ring -->
 
 <!-- BEGIN:hiccups -->
+| vCPU | probe seconds | stalls >= 20 us | >= 100 us | >= 1 ms | >= 5 ms | longest stall (us) | time lost | stalls >= 20 us with a context switch | >= 1 ms with a context switch | context switches in probe (total) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 30 | 667 | 18 | 14 | 5 | 8,662 | 0.309 % | 17 | 0 | 17 |
+| 4 | 30 | 592 | 32 | 18 | 1 | 5,024 | 0.308 % | 20 | 0 | 21 |
+<!-- END:hiccups -->
+
+<!-- BEGIN:hiccups_first_session -->
 | vCPU | probe seconds | stalls >= 20 us | >= 100 us | >= 1 ms | >= 5 ms | longest stall (us) | time lost |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 2 | 30 | 631 | 66 | 27 | 19 | 16,030 | 1.001 % |
 | 4 | 30 | 642 | 60 | 21 | 13 | 16,037 | 0.819 % |
-<!-- END:hiccups -->
+<!-- END:hiccups_first_session -->
+
+<!-- BEGIN:ring_first_session -->
+| ring benchmark | first session (load not recorded; 11 runs per row) | this session (serialised; 7 runs per row) |
+| :--- | ---: | ---: |
+| flat-out ring throughput, median (range), M orders/s | 9.02 (8.3-18.8) | 9.04 (8.7-9.3) |
+| open-loop latency p50 / p99 / p99.9 (ns, medians over runs) at 1 M/s arrivals | 900 / 7,563 / 1,802,244 | 543 / 6,491 / 45,215 |
+| open-loop latency p50 / p99 / p99.9 (ns, medians over runs) at 2 M/s arrivals | 784 / 11,815 / 3,602,440 | 503 / 8,155 / 1,585,155 |
+| open-loop latency p50 / p99 / p99.9 (ns, medians over runs) at 4 M/s arrivals | 1,023 / 2,830,342 / 3,123,207 | 510 / 10,679 / 127,679 |
+| open-loop latency p50 / p99 / p99.9 (ns, medians over runs) at 8 M/s arrivals | 2,513 / 89,215 / 196,224 | 124,256,566 / 260,440,714 / 262,275,727 |
+<!-- END:ring_first_session -->
 
 <!-- BEGIN:itch_ablation -->
 | variant | M msg/s (parse+book) | ns/msg | run range (M/s) | vs A | vs previous row |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| A  map levels + std::list + unordered_map | 1.76 | 568 | 1.53-1.83 | 1.00x |  |
-| B  + banded array levels | 2.13 | 470 | 2.01-2.23 | 1.21x | 1.21x |
-| C  + intrusive list (new/delete) | 2.29 | 437 | 2.19-2.39 | 1.30x | 1.08x |
-| D  + object pool | 2.22 | 451 | 2.16-2.36 | 1.26x | 0.97x |
-| E  + flat hash id map (final) | 2.93 | 341 | 2.71-3.17 | 1.67x | 1.32x |
+| A  map levels + std::list + unordered_map | 1.79 | 560 | 1.65-1.89 | 1.00x |  |
+| B  + banded array levels | 2.23 | 448 | 2.04-2.29 | 1.25x | 1.25x |
+| C  + intrusive list (new/delete) | 2.40 | 417 | 2.18-2.58 | 1.34x | 1.08x |
+| D  + object pool | 2.34 | 428 | 2.20-2.45 | 1.31x | 0.98x |
+| E  + flat hash id map (final) | 2.92 | 342 | 2.81-3.15 | 1.64x | 1.25x |
 <!-- END:itch_ablation -->
+
+<!-- BEGIN:itch_parse_split -->
+| workload | parse only ns/msg | parse + book ns/msg | book only ns/msg (difference) | parse share of the total |
+| :--- | ---: | ---: | ---: | ---: |
+| first 70.4 M messages (to 10:30): parse only (P) | 14 |  |  |  |
+|   + book, variant A | 14 | 560 | 545 | 3 % |
+|   + book, variant B | 14 | 448 | 434 | 3 % |
+|   + book, variant C | 14 | 417 | 403 | 3 % |
+|   + book, variant D | 14 | 428 | 413 | 3 % |
+|   + book, variant E | 14 | 342 | 328 | 4 % |
+| whole day (268.7 M messages), raw file, variant E | 17 | 326 | 309 | 5 % |
+<!-- END:itch_parse_split -->
 
 <!-- BEGIN:itch_fullday -->
 | input | messages | wall s | read (+inflate) s | parse + book s | M msg/s wall | M msg/s parse+book | ns/msg parse+book | peak live orders |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| raw file (8.25 GB, page cache + disk) | 268,744,780 | 107.7 | 15.7 | 92.0 | 2.50 | 2.92 | 342 | 1,924,078 |
-| gzip file (3.52 GB, inflate with zlib) | 268,744,780 | 145.2 | 52.8 | 92.4 | 1.85 | 2.91 | 344 | 1,924,078 |
+| raw file (8.25 GB, page cache + disk) | 268,744,780 | 141.5 | 54.1 | 87.5 | 1.90 | 3.07 | 326 | 1,924,078 |
+| gzip file (3.52 GB, inflate with zlib) | 268,744,780 | 248.2 | 151.7 | 96.5 | 1.08 | 2.78 | 359 | 1,924,078 |
 <!-- END:itch_fullday -->
 
 <!-- BEGIN:itch_crosscheck -->
@@ -188,4 +228,40 @@
 | V | MWCB decline level | 1 | 0.00 % |
 |  | total | 268,744,780 |  |
 <!-- END:itch_counts -->
+
+<!-- BEGIN:load -->
+| stage | runs | loadavg 1 min (median) | (max) | other vCPUs busy (median) | (max) | steal ticks (sum) | involuntary context switches of the timed thread (sum) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| latency, fenced timer | 84 | 2.77 | 3.68 | 0.3 % | 13.3 % | 0 | 42 (39 of 84 runs) |
+| latency, plain timer | 42 | 1.76 | 1.90 | 0.4 % | 11.4 % | 0 | 12 (12 of 42 runs) |
+| throughput | 108 | 1.52 | 1.70 | 0.0 % | 11.6 % | 0 | 23 (23 of 108 runs) |
+| ring (producer + consumer vCPUs excluded) | 49 | 1.39 | 1.63 | 0.2 % | 1.8 % | 0 | n/a |
+| hiccup probe | 2 | 3.52 | 5.43 | 0.9 % | 0.9 % | 0 | 38 (2 of 2 runs) |
+| ITCH full-day replays | 3 | 1.56 | 1.66 | 1.8 % | 3.5 % | 0 | 470 (3 of 3 runs) |
+| ITCH ablation runs | 42 | 1.01 | 1.11 | 0.2 % | 2.6 % | 0 | 912 (42 of 42 runs) |
+<!-- END:load -->
+
+<!-- BEGIN:headline -->
+|  | Result |
+| :--- | :--- |
+| Per-order latency, final engine, narrow synthetic stream (service time, p50 / p99 / p99.9) | **60 / 120 / 281 ns** (fenced timer; ~30 ns of timer cost included, not subtracted; every value is quantised to ~10 ns) |
+| Same, wide stream (price band 1,000,000 ticks, steady state) | **70 / 200 / 391 ns** |
+| Throughput, final engine, narrow / wide | **30.1 / 20.4 M orders/s** |
+| Speed-up over the naive reference engine, narrow / wide | **2.8x / 3.4x** (ablation tables: each step measured) |
+| Heap allocations on the hot path (final engine, timed region) | **0 / 0** (narrow / wide; counting `operator new`, the program fails otherwise) |
+| ITCH 5.0, full day, 268,744,780 messages | **3.07 M msg/s** parse + book (326 ns/msg, of which 17 ns/msg is parsing alone (59.2 M msg/s)) (1.08 M msg/s wall-clock including gzip inflation, reported separately) |
+| ITCH book vs independent Python parser | **0 mismatches** at 15 checkpoints over the first 70.4 M messages (10:30 prefix) and **0 mismatches** at 13 checkpoints over the whole 268.7 M-message day (top of book and totals of every stock, plus per-type counts) |
+| Differential tests (reference vs variants A-E) | 5/5 runs of 10 M commands (default x2 seeds, tiny-band, invalid-heavy, modify-heavy): identical event streams; 12/12 injected bugs caught |
+| Tests | 433 unit/property tests pass on Release and under ASan + UBSan; the SPSC ring tests are TSan-clean |
+<!-- END:headline -->
+
+<!-- BEGIN:resume -->
+> Built a C++20 limit-order-book matching engine (price-time priority; limit/market/IOC/cancel/modify) with bitmap-indexed array levels, intrusive lists, an object pool and a flat hash id map: **p99 120 ns per order** (synthetic flow, one pinned vCPU of an AMD EPYC cloud VM; timings quantised to ~10 ns, ~30 ns timer overhead included), **30.1 M orders/s, 2.8x / 3.4x the throughput of a `std::map`-based reference** (narrow / wide workload; ablated one change at a time; zero hot-path heap allocations proven with a counting allocator). Differential-tested against the reference on 10M-order streams; unit tests ASan/UBSan-clean and a TSan-clean SPSC ring; replays a full 268.7M-message NASDAQ ITCH 5.0 day at 3.07 M msg/s (parse + book) with 0 mismatches at 13 checkpoints across the full day (top of book per symbol and per-type counts) against an independent Python parser.
+>
+> (The 120 ns p99 is the narrow synthetic workload, the wide workload is 200 ns; the throughput gain is below the 10x target, see the honest notes above.)
+<!-- END:resume -->
+
+<!-- BEGIN:targets -->
+Targets: **p99 < 1 us per order is met** (120 ns narrow, 200 ns wide; timer cost included, timings quantised to ~10 ns). **>= 10x throughput over the naive engine is NOT met** (2.8x narrow / 3.4x wide) - see [Honest notes](#honest-notes-and-limitations) for why and what was and was not established. The optional Java `exchange-core` comparison was skipped.
+<!-- END:targets -->
 

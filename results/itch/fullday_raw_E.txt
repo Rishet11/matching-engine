@@ -3,6 +3,6 @@ messages=268744780 stocks_in_directory=8906 bytes_read=8251407909 truncated=0
 size_mismatches=0 bad_side=0 anomalies{dup_ref=0 unknown_ref=0 over_reduce=0 zero_add=0} crossed_adds=2630
 live_orders_final=0 peak_live_orders=1924078 adds=140270523 growth_events=0
 levels_at_end: in_band=0 in_fallback=0  fallback_level_creations=14787556 reanchors=41989
-seconds: total=107.650 read=15.683 snapshot=0.000 parse_book=91.967  steal_ticks=0
-throughput: total=2.50 Mmsg/s   parse+book(excl. read)=2.92 Mmsg/s   (342.2 ns/msg)
+seconds: total=141.549 read=54.067 snapshot=0.000 parse_book=87.482  steal_ticks=0  loadavg1=1.66 other_cpu_busy=1.8% nivcsw=188
+throughput: total=1.90 Mmsg/s   parse+book(excl. read)=3.07 Mmsg/s   (325.5 ns/msg)
 msg counts: A=117145568 C=99917 D=114360997 E=5722824 F=1485888 H=8966 I=4024315 J=34 K=3 L=215161 P=1218602 Q=17836 R=8906 S=6 U=21639067 V=1 X=2787676 Y=9013 

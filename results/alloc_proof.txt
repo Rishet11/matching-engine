@@ -7,10 +7,10 @@ narrow    D             1084418       26026032        0.542          0
 narrow    E                   0              0        0.000          0
 PASS: variant E performed ZERO heap allocations and zero pool/map growth over 2000000 timed orders
 scenario  variant   allocations          bytes allocs/order     growth
-wide      ref           3348156      113766400        1.674          0
-wide      A             3348156      117079104        1.674          0
-wide      B             3141112      100515584        1.571          0
-wide      C             3141112      100515584        1.571          0
-wide      D             1570556       37693344        0.785          0
+wide      ref           2520002       89131864        1.260          0
+wide      A             2520001       92873264        1.260          0
+wide      B             2265142       72484544        1.133          0
+wide      C             2265142       72484544        1.133          0
+wide      D             1132571       27181704        0.566          0
 wide      E                   0              0        0.000          0
 PASS: variant E performed ZERO heap allocations and zero pool/map growth over 2000000 timed orders
