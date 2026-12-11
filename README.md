@@ -615,12 +615,12 @@ by parsing; that attribution is an inference (no profiler available), not a meas
   tails (several microseconds at p99.99, milliseconds at the max) are dominated by the VM, not by the engine - see
   "VM stalls" below.
 * **>= 10x throughput over the naive reference: NOT met.** The measured speed-up of the final engine over
-  the reference is 2.8x on the narrow workload and 3.6x on the wide one (throughput tables). I did not tune
-  the reference down to make the ratio look better: it is a sensible `std::map` + `std::list` +
+  the reference is 2.8x on the narrow workload and 3.6x on the wide one (throughput tables). The reference was
+  not tuned down to make the ratio look better: it is a sensible `std::map` + `std::list` +
   `std::unordered_map` engine whose working set fits in cache on these streams (it runs at ~10 M orders/s
   on the narrow stream), which is a much stronger baseline than a typical "naive" order book with linear
   scans. The ablation shows where the gain comes from (largest single step: the flat id map, then array
-  levels, then the pool). I measured, but could not fully explain, what remains: the per-operation tables
+  levels, then the pool). What remains was measured but not fully explained: the per-operation tables
   show cancels and modifies (cold-cache hash probe + list unlink) and market/IOC sweeps costing more than
   plain limit orders, and replacing the event sink by a branch-free one did not move the final engine's
   throughput, which points to unpredictable branches and cache misses in the data-dependent
@@ -664,9 +664,9 @@ physical core (SMT sibling) on the host cannot be known from inside the guest.
 * The replay is *book maintenance*, not matching: the feed is post-match, so there are no engine
   latencies to report for it, only parse + book throughput.
 * The independent Python cross-check was run on the 10:30 prefix (70.4 M messages) **and** on the whole day
-  (268.7 M messages): 0 snapshot and 0 message-count mismatches in both. Both implementations are mine; a
-  shared misreading of the specification would pass. What the cross-check does establish is that the
-  C++ parser, framing, per-type accounting and book arithmetic agree with a second, structurally different
+  (268.7 M messages): 0 snapshot and 0 message-count mismatches in both. Both implementations come from the
+  same author and the same reading of the specification, so a shared misreading would pass. What the
+  cross-check does establish is that the C++ parser, framing, per-type accounting and book arithmetic agree with a second, structurally different
   implementation on real data, on every stock.
 * End-of-day sanity: after the last message the C++ book holds **zero** live orders and recorded zero
   anomalies (no duplicate order refs, no unknown refs, no over-reductions, no zero-quantity adds, no size

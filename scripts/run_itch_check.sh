@@ -2,7 +2,7 @@
 # Cross-check the C++ ITCH book builder against the independent pure-Python implementation.
 #
 # Approach (see README "ITCH correctness"): an ITCH book depends on every earlier add, so the only
-# always-valid slice of the day is a PREFIX. We cut the file at END_TS (default 10:30 ET: pre-open,
+# always-valid slice of the day is a PREFIX. The script cuts the file at END_TS (default 10:30 ET: pre-open,
 # the 09:30 open and the first hour of trading, ~70M messages) with itch_slice, run the Python
 # parser over the slice, and run the C++ replay over the same prefix. Both dump, at every CKPT-th
 # message and at the end, the top of book + order/share/level totals of EVERY stock with resting
