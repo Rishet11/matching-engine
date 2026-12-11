@@ -253,6 +253,15 @@ int main(int argc, char** argv) {
         "tsc_ghz,%.4f\nns_per_tick,%.6f\ntimer_overhead_fenced_median_ns,%.2f\ntimer_overhead_fenced_p99_ns,%.2f\n"
         "timer_overhead_plain_rdtsc_median_ns,%.2f\nclock_gettime_pair_ns,%.2f\n",
         1.0 / ns_per_tick, ns_per_tick, oh.median_ns, oh.p99_ns, oh.plain_median_ns, oh.steady_clock_pair_ns);
+    const TscGranularity g = measure_tsc_granularity();
+    std::printf(
+        "tsc_backtoback_samples,%llu\ntsc_zero_delta_fraction,%.4f\ntsc_min_nonzero_delta_ticks,%llu\n"
+        "tsc_delta_gcd_ticks,%llu\ntsc_distinct_residues_mod_gcd,%llu\ntsc_quantum_ns,%.3f\n",
+        (unsigned long long)g.samples, g.zero_delta_fraction, (unsigned long long)g.min_nonzero_delta, (unsigned long long)g.delta_gcd,
+        (unsigned long long)g.distinct_residues, static_cast<double>(g.delta_gcd) * ns_per_tick);
+    for (int k = 0; k < 4; ++k)
+      std::printf("tsc_common_delta_%d_ticks,%llu\ntsc_common_delta_%d_count,%llu\n", k + 1, (unsigned long long)g.top_delta[k], k + 1,
+                  (unsigned long long)g.top_count[k]);
     return 0;
   }
   if (a.mode == "hiccup") {

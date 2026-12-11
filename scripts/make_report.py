@@ -86,7 +86,17 @@ def main():
              ["Fenced timer pair (`lfence;rdtsc;lfence` .. `rdtscp;lfence`), median", f"{timer['timer_overhead_fenced_median_ns']:.0f} ns"],
              ["Fenced timer pair, p99", f"{timer['timer_overhead_fenced_p99_ns']:.0f} ns"],
              ["Plain `rdtsc` pair, median", f"{timer['timer_overhead_plain_rdtsc_median_ns']:.0f} ns"],
-             ["Two `clock_gettime(CLOCK_MONOTONIC)` calls (vDSO)", f"{timer['clock_gettime_pair_ns']:.0f} ns"]],
+             ["Two `clock_gettime(CLOCK_MONOTONIC)` calls (vDSO)", f"{timer['clock_gettime_pair_ns']:.0f} ns"]]
+            + ([
+                ["**TSC step**: gcd of all back-to-back `rdtsc` deltas (= quantum of every timing below)",
+                 f"**{timer['tsc_delta_gcd_ticks']:.0f} ticks = {timer['tsc_quantum_ns']:.0f} ns**"],
+                ["Smallest non-zero back-to-back delta", f"{timer['tsc_min_nonzero_delta_ticks']:.0f} ticks"],
+                ["Back-to-back reads that returned the same value", f"{100 * timer['tsc_zero_delta_fraction']:.1f} %"],
+                ["Distinct values of (TSC mod step) over 2 M reads (1 = perfectly stepped)", f"{timer['tsc_distinct_residues_mod_gcd']:.0f}"],
+                ["Most common non-zero deltas (ticks: share of reads)",
+                 ", ".join(f"{timer[f'tsc_common_delta_{k}_ticks']:.0f}: {100 * timer[f'tsc_common_delta_{k}_count'] / timer['tsc_backtoback_samples']:.1f} %"
+                           for k in (1, 2, 3, 4) if timer.get(f"tsc_common_delta_{k}_count", 0) > 0)]]
+               if "tsc_delta_gcd_ticks" in timer else []),
             ["l", "r"])
 
     # ------------------------------------------------------------------ latency

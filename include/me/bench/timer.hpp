@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <numeric>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -159,6 +160,55 @@ inline CpuTimes read_cpu_times(int cpu) {
     }
   }
   return t;
+}
+
+// ---- how finely does the TSC tick on this machine? ----
+// Back-to-back unfenced rdtsc reads: if the counter is exposed to the guest in coarse steps, the
+// deltas are all multiples of that step and the raw values share one residue. All numbers are in
+// ticks; ns = ticks * ns_per_tick.
+struct TscGranularity {
+  std::uint64_t samples = 0;
+  double zero_delta_fraction = 0;        // consecutive reads that returned the same value
+  std::uint64_t min_nonzero_delta = 0;   // smallest observed step of the counter
+  std::uint64_t delta_gcd = 0;           // gcd of all deltas < 100000 ticks (the quantum, if the counter is stepped)
+  std::uint64_t distinct_residues = 0;   // distinct values of (tsc mod delta_gcd) seen (1 = perfectly stepped)
+  std::uint64_t top_delta[4] = {0, 0, 0, 0};
+  std::uint64_t top_count[4] = {0, 0, 0, 0};
+};
+inline TscGranularity measure_tsc_granularity(int n = 2000000) {
+  TscGranularity g;
+  std::vector<std::uint32_t> counts(256, 0u);
+  std::vector<std::uint64_t> raw(static_cast<std::size_t>(n));
+  for (int i = 0; i < n; ++i) raw[static_cast<std::size_t>(i)] = tsc_now();
+  std::uint64_t gcd = 0, zeros = 0, min_nz = ~0ull;
+  for (std::size_t i = 1; i < raw.size(); ++i) {
+    const std::uint64_t d = raw[i] - raw[i - 1];
+    if (d == 0) {
+      ++zeros;
+      continue;
+    }
+    if (d < 100000) gcd = std::gcd(gcd, d);
+    min_nz = std::min(min_nz, d);
+    if (d < counts.size()) ++counts[d];
+  }
+  g.samples = raw.size() - 1;
+  g.zero_delta_fraction = static_cast<double>(zeros) / static_cast<double>(g.samples);
+  g.min_nonzero_delta = min_nz == ~0ull ? 0 : min_nz;
+  g.delta_gcd = gcd;
+  if (gcd > 0) {
+    std::vector<char> seen(static_cast<std::size_t>(std::min<std::uint64_t>(gcd, 1u << 20)), 0);
+    for (auto v : raw) seen[static_cast<std::size_t>(v % seen.size())] = 1;
+    for (char c : seen) g.distinct_residues += c;
+  }
+  for (int k = 0; k < 4; ++k) {
+    std::size_t best = 0;
+    for (std::size_t d = 1; d < counts.size(); ++d)
+      if (counts[d] > counts[best]) best = d;
+    g.top_delta[k] = best;
+    g.top_count[k] = counts[best];
+    counts[best] = 0;
+  }
+  return g;
 }
 
 }  // namespace me::bench
