@@ -1,5 +1,7 @@
 # matching-engine
 
+[![CI](https://github.com/Rishet11/matching-engine/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Rishet11/matching-engine/actions/workflows/ci.yml)
+
 A single-threaded C++20 limit-order-book matching engine with price-time priority, fed through a
 lock-free SPSC ring, plus a streaming replay tool for **NASDAQ TotalView-ITCH 5.0** market data.
 

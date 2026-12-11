@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Unit, property and 1M-command differential tests. Benchmarks and ITCH tools are
+          # built (so a compile break shows up here) but never run. ME_LONG_TESTS stays OFF.
+          - name: Release
+            cmake_args: -DCMAKE_BUILD_TYPE=Release
+            ctest_args: -L unit
+          - name: ASan + UBSan
+            cmake_args: -DCMAKE_BUILD_TYPE=Debug -DME_SANITIZE=ON -DME_BUILD_BENCH=OFF
+            ctest_args: -L unit
+          - name: TSan (SPSC ring)
+            cmake_args: -DCMAKE_BUILD_TYPE=Debug -DME_TSAN=ON -DME_BUILD_BENCH=OFF
+            ctest_args: -R SpscRing
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build zlib1g-dev
+
+      # GoogleTest is the only FetchContent download. Cache its source and hand it to CMake
+      # through the FETCHCONTENT_SOURCE_DIR_GOOGLETEST hook in cmake/gtest.cmake.
+      - name: Restore GoogleTest source
+        id: gtest-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/googletest
+          key: googletest-${{ hashFiles('cmake/gtest.cmake') }}
+
+      - name: Download GoogleTest (URL and SHA-256 from cmake/gtest.cmake)
+        if: steps.gtest-cache.outputs.cache-hit != 'true'
+        run: |
+          url=$(grep -oP '^\s*URL \K\S+' cmake/gtest.cmake)
+          sha=$(grep -oP 'URL_HASH SHA256=\K[0-9a-f]+' cmake/gtest.cmake)
+          curl -fsSL -o /tmp/googletest.tar.gz "$url"
+          echo "$sha  /tmp/googletest.tar.gz" | sha256sum -c -
+          mkdir -p ~/.cache/googletest
+          tar -xzf /tmp/googletest.tar.gz -C ~/.cache/googletest --strip-components=1
+
+      # ThreadSanitizer cannot map its shadow memory with the 32 bits of mmap randomisation
+      # that the ubuntu-24.04 runner kernel uses.
+      - name: Lower mmap randomisation for TSan
+        if: contains(matrix.cmake_args, 'ME_TSAN=ON')
+        run: sudo sysctl vm.mmap_rnd_bits=28
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja ${{ matrix.cmake_args }}
+          -DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=$HOME/.cache/googletest
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        run: ctest --test-dir build ${{ matrix.ctest_args }} --output-on-failure --parallel "$(nproc)"
