@@ -1,0 +1,3 @@
+cpu,seconds,gaps_ge_20us,gaps_ge_100us,gaps_ge_1ms,gaps_ge_5ms,max_gap_us,lost_ms,lost_fraction
+2,30.00,631,66,27,19,16030.2,300.365,0.010012
+4,30.00,642,60,21,13,16036.9,245.616,0.008187

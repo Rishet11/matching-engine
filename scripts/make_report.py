@@ -100,6 +100,19 @@ def main():
                if "tsc_quantum_ticks" in timer else []),
             ["l", "r"])
 
+    # ------------------------------------------------------------------ the synthetic streams themselves
+    st_rows = rows("streams.csv")
+    if st_rows:
+        summary["streams"] = st_rows
+        tables["streams"] = md_table(
+            ["workload", "resting orders at the end of the warm-up", "resting orders over the timed window: avg (min-max)",
+             "price levels with resting orders: bid / ask (avg)", "limit", "cancel", "modify", "market", "IOC"],
+            [[r["scenario"], fnum(int(r["live_at_warmup_end"])),
+              f"{fnum(int(r['live_avg_timed']))} ({fnum(int(r['live_min_timed']))}-{fnum(int(r['live_max_timed']))})",
+              f"{fnum(int(r['bid_levels_avg']))} / {fnum(int(r['ask_levels_avg']))}"]
+             + [f"{100 * float(r[k]):.1f} %" for k in ("share_limit", "share_cancel", "share_modify", "share_market", "share_ioc")]
+             for r in st_rows], ["l"] + ["r"] * 8)
+
     # ------------------------------------------------------------------ latency
     lat_tables = {}
     for fname, key in (("latency_runs.csv", "fenced"), ("latency_plain_runs.csv", "plain")):
@@ -261,6 +274,44 @@ def main():
             [[r["cpu"], f"{float(r['seconds']):.0f}", r["gaps_ge_20us"], r["gaps_ge_100us"], r["gaps_ge_1ms"], r["gaps_ge_5ms"],
               fnum(float(r["max_gap_us"])), f"{float(r['lost_fraction']) * 100:.3f} %"]
              + ([r["gaps_ge_20us_with_ctxsw"], r["gaps_ge_1ms_with_ctxsw"], r["nivcsw"]] if with_cs else []) for r in hic])
+
+    # ------------------------------------------------------------------ first session (not instrumented; shared VM, load unknown)
+    # results/first_session/ holds the hiccup and ring CSVs of the first measurement session, which recorded neither load nor context
+    # switches and ran while another project's benchmarks were (probably) using the same VM. They are kept so the README can show
+    # how much of the noise went away in the instrumented, serialised session.
+    fs_h = rows("first_session/hiccups.csv")
+    if fs_h:
+        tables["hiccups_first_session"] = md_table(
+            ["vCPU", "probe seconds", "stalls >= 20 us", ">= 100 us", ">= 1 ms", ">= 5 ms", "longest stall (us)", "time lost"],
+            [[r["cpu"], f"{float(r['seconds']):.0f}", r["gaps_ge_20us"], r["gaps_ge_100us"], r["gaps_ge_1ms"], r["gaps_ge_5ms"],
+              fnum(float(r["max_gap_us"])), f"{float(r['lost_fraction']) * 100:.3f} %"] for r in fs_h])
+        summary["hiccups_first_session"] = fs_h
+    fs_r = rows("first_session/ring_runs.csv")
+    if fs_r and ring:
+        def ring_stats(rs):
+            out = {}
+            groups = defaultdict(list)
+            for r in rs:
+                groups[(r["mode"], float(r["target_msgs_per_sec"]))].append(r)
+            for key, g in groups.items():
+                vals = lambda c: [num(r[c]) for r in g]
+                out[key] = {"n": len(g), "tput": (med(vals("achieved_msgs_per_sec")), min(vals("achieved_msgs_per_sec")), max(vals("achieved_msgs_per_sec"))),
+                            "lat": tuple(med(vals(c)) for c in ("lat_p50_ns", "lat_p99_ns", "lat_p99.9_ns"))}
+            return out
+        a, b = ring_stats(fs_r), ring_stats(ring)
+        cmp_body = []
+        for mode, label in (("ring_throughput", "flat-out ring throughput, median (range), M orders/s"),):
+            if (mode, 0.0) in a and (mode, 0.0) in b:
+                f = lambda t: f"{t[0] / 1e6:.2f} ({t[1] / 1e6:.1f}-{t[2] / 1e6:.1f})"
+                cmp_body.append([label, f(a[(mode, 0.0)]["tput"]), f(b[(mode, 0.0)]["tput"])])
+        for rate in sorted({k[1] for k in a if k[0] == "ring_rate"} & {k[1] for k in b if k[0] == "ring_rate"}):
+            f = lambda d: " / ".join(fnum(v) for v in d["lat"])
+            cmp_body.append([f"open-loop latency p50 / p99 / p99.9 (ns, medians over runs) at {rate / 1e6:g} M/s arrivals",
+                             f(a[("ring_rate", rate)]), f(b[("ring_rate", rate)])])
+        if cmp_body:
+            tables["ring_first_session"] = md_table(
+                ["ring benchmark", f"first session (load not recorded; {next(iter(a.values()))['n']} runs per row)",
+                 f"this session (serialised; {next(iter(b.values()))['n']} runs per row)"], cmp_body)
 
     # ------------------------------------------------------------------ ITCH
     itch = {}
