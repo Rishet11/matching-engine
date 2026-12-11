@@ -388,6 +388,79 @@ def main():
     if os.path.exists(p):
         summary["load_log"] = list(csv.DictReader(open(p)))
 
+    # ------------------------------------------------------------------ headline table and resume line (every number from results/)
+    def read_text(name):
+        pth = os.path.join(RES, name)
+        return open(pth).read() if os.path.exists(pth) else ""
+    import re
+    diff_txt = read_text("differential_10M.txt")
+    diff_pass = len(re.findall(r"RESULT: PASS", diff_txt))
+    diff_runs = len(re.findall(r"^differential run:", diff_txt, re.M))
+    diff_cmds = sorted({int(x) for x in re.findall(r"commands=(\d+)", diff_txt)})
+    unit_m = re.search(r"100% tests passed out of (\d+)", read_text("tests_summary.txt"))
+    asan_m = re.search(r"100% tests passed out of (\d+)", read_text("tests_asan.txt"))
+    tsan_ok = "[  PASSED  ]" in read_text("tests_tsan.txt")
+    mut_m = re.search(r"(\d+)/(\d+) mutants killed", read_text("mutation_check.txt"))
+    ln, lw = lat_tables.get("fenced", {}).get(("narrow", "E")), lat_tables.get("fenced", {}).get(("wide", "E"))
+    quantum = timer.get("tsc_quantum_ns") or float("nan")
+    oh30 = timer.get("timer_overhead_fenced_median_ns") or float("nan")
+    sp = summary.get("speedup_E_vs_ref", {})
+    fdE, fdP, fdG = itch.get("fullday_raw_E"), itch.get("fullday_raw_P"), itch.get("fullday_gz_E")
+    head = []
+    if ln and lw:
+        head.append(["Per-order latency, final engine, narrow synthetic stream (service time, p50 / p99 / p99.9)",
+                     f"**{ln['p50_ns']['median']:.0f} / {ln['p99_ns']['median']:.0f} / {ln['p99.9_ns']['median']:.0f} ns** "
+                     f"(fenced timer; ~{oh30:.0f} ns of timer cost included, not subtracted; every value is quantised to ~{quantum:.0f} ns)"])
+        head.append(["Same, wide stream (price band 1,000,000 ticks, steady state)",
+                     f"**{lw['p50_ns']['median']:.0f} / {lw['p99_ns']['median']:.0f} / {lw['p99.9_ns']['median']:.0f} ns**"])
+    if ("narrow", "E") in tput and ("wide", "E") in tput:
+        head.append(["Throughput, final engine, narrow / wide", f"**{tput[('narrow', 'E')]['median'] / 1e6:.1f} / {tput[('wide', 'E')]['median'] / 1e6:.1f} M orders/s**"])
+    if sp.get("narrow") and sp.get("wide"):
+        head.append(["Speed-up over the naive reference engine, narrow / wide", f"**{sp['narrow']:.1f}x / {sp['wide']:.1f}x** (ablation tables: each step measured)"])
+    if ("narrow", "E") in allocs and ("wide", "E") in allocs:
+        head.append(["Heap allocations on the hot path (final engine, timed region)",
+                     f"**{allocs[('narrow', 'E')]['allocations']} / {allocs[('wide', 'E')]['allocations']}** (narrow / wide; counting `operator new`, the program fails otherwise)"])
+    if fdE:
+        parse_txt = f", of which {fdP['ns_per_msg_parse_book']:.0f} ns/msg is parsing alone ({fdP['msgs_per_sec_parse_book'] / 1e6:.1f} M msg/s)" if fdP else ""
+        gz_txt = f" ({fdG['msgs_per_sec_total'] / 1e6:.2f} M msg/s wall-clock including gzip inflation, reported separately)" if fdG else ""
+        head.append([f"ITCH 5.0, full day, {fdE['messages']:,} messages",
+                     f"**{fdE['msgs_per_sec_parse_book'] / 1e6:.2f} M msg/s** parse + book ({fdE['ns_per_msg_parse_book']:.0f} ns/msg{parse_txt}){gz_txt}"])
+    if cc and ccf:
+        head.append(["ITCH book vs independent Python parser",
+                     f"**{cc['snapshot_mismatches'] + len(cc['count_mismatches'])} mismatches** at {cc['checkpoints_compared']} checkpoints over the first {int(cc['total_messages']) / 1e6:.1f} M messages (10:30 prefix) and "
+                     f"**{ccf['snapshot_mismatches'] + len(ccf['count_mismatches'])} mismatches** at {ccf['checkpoints_compared']} checkpoints over the whole {int(ccf['total_messages']) / 1e6:.1f} M-message day "
+                     f"(top of book and totals of every stock, plus per-type counts)"])
+    if diff_runs:
+        head.append(["Differential tests (reference vs variants A-E)",
+                     f"{diff_pass}/{diff_runs} runs of {', '.join(f'{c / 1e6:.0f} M' for c in diff_cmds)} commands (default x2 seeds, tiny-band, invalid-heavy, modify-heavy): identical event streams"
+                     + (f"; {mut_m.group(1)}/{mut_m.group(2)} injected bugs caught" if mut_m else "")])
+    if unit_m:
+        head.append(["Tests", f"{unit_m.group(1)} unit/property tests pass on Release" + (f" and under ASan + UBSan" if asan_m else "")
+                     + ("; the SPSC ring tests are TSan-clean" if tsan_ok else "")])
+    if head:
+        tables["headline"] = md_table(["", "Result"], head, ["l", "l"])
+    if ln and lw and tput and sp:
+        itch_txt = (f"replays a full {fdE['messages'] / 1e6:.1f}M-message NASDAQ ITCH 5.0 day at {fdE['msgs_per_sec_parse_book'] / 1e6:.2f} M msg/s (parse + book) with "
+                    f"{ccf['snapshot_mismatches'] + len(ccf['count_mismatches'])} mismatches at {ccf['checkpoints_compared']} checkpoints across the full day "
+                    f"(top of book per symbol and per-type counts) against an independent Python parser") if (fdE and ccf) else ""
+        tables["resume"] = (
+            "> Built a C++20 limit-order-book matching engine (price-time priority; limit/market/IOC/cancel/modify) with bitmap-indexed array levels, "
+            "intrusive lists, an object pool and a flat hash id map: "
+            f"**p99 {ln['p99_ns']['median']:.0f} ns per order** (synthetic flow, one pinned vCPU of an AMD EPYC cloud VM; timings quantised to ~{quantum:.0f} ns, "
+            f"~{oh30:.0f} ns timer overhead included), **{tput[('narrow', 'E')]['median'] / 1e6:.1f} M orders/s, "
+            f"{sp['narrow']:.1f}x / {sp['wide']:.1f}x the throughput of a `std::map`-based reference** (narrow / wide workload; ablated one change at a time; "
+            "zero hot-path heap allocations proven with a counting allocator). "
+            f"Differential-tested against the reference on {max(diff_cmds) / 1e6:.0f}M-order streams; unit tests ASan/UBSan-clean and a TSan-clean SPSC ring; "
+            + itch_txt + ".\n>\n"
+            f"> (The {ln['p99_ns']['median']:.0f} ns p99 is the narrow synthetic workload, the wide workload is {lw['p99_ns']['median']:.0f} ns; the throughput gain is "
+            "below the 10x target, see the honest notes above.)")
+        tables["targets"] = (
+            f"Targets: **p99 < 1 us per order is {'met' if max(ln['p99_ns']['median'], lw['p99_ns']['median']) < 1000 else 'NOT met'}** "
+            f"({ln['p99_ns']['median']:.0f} ns narrow, {lw['p99_ns']['median']:.0f} ns wide; timer cost included, timings quantised to ~{quantum:.0f} ns). "
+            f"**>= 10x throughput over the naive engine is {'met' if min(sp['narrow'], sp['wide']) >= 10 else 'NOT met'}** "
+            f"({sp['narrow']:.1f}x narrow / {sp['wide']:.1f}x wide) - see [Honest notes](#honest-notes-and-limitations) for why and what was and was not "
+            "established. The optional Java `exchange-core` comparison was skipped.")
+
     # tests / long runs (plain text logs captured by the runner)
     for name in ("differential_10M.txt", "tests_summary.txt"):
         p = os.path.join(RES, name)

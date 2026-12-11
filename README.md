@@ -15,21 +15,11 @@ real data.
 `-O3 -march=native`; every number below comes from a file under [`results/`](results/) and is reproduced
 in the Results section)
 
-| | Result |
-| --- | --- |
-| Per-order latency, final engine, narrow synthetic stream (service time, p50 / p99 / p99.9) | **60 / 120 / 291 ns** (fenced timer, ~30 ns of timer cost included, not subtracted) |
-| Same, wide stream (64 MB of level slots, ~25k resting orders) | **60 / 190 / 441 ns** |
-| Throughput, final engine, narrow / wide | **29.3 / 18.2 M orders/s** |
-| Speed-up over the naive reference engine, narrow / wide | **2.8x / 3.6x** (ablation table: each step measured) |
-| Heap allocations on the hot path | **0** (counting `operator new`; the program fails otherwise) |
-| ITCH 5.0, full day, 268,744,780 messages | **2.9 M msg/s** parse + book (1.85 M msg/s wall-clock including gzip inflation, reported separately) |
-| ITCH book vs independent Python parser | **0 mismatches**, both over the first 70.4 M messages (10:30 prefix) and over the **whole 268.7 M-message day** |
-| Differential tests (reference vs 5 variants) | 10 M-command streams, 5 runs incl. tiny-band / invalid-heavy / modify-heavy profiles: all identical; 12 / 12 injected bugs caught |
-| Tests | 433 unit/property tests pass on Release and under ASan + UBSan; ring tests clean under TSan |
+<!-- BEGIN:headline -->
+<!-- END:headline -->
 
-Targets: **p99 < 1 us per order is met** (120-190 ns). **>= 10x throughput over the naive engine is NOT
-met** (2.8x / 3.6x) - see [Honest notes](#honest-notes-and-limitations) for why and what was and was not
-established. The optional Java `exchange-core` comparison was skipped.
+<!-- BEGIN:targets -->
+<!-- END:targets -->
 
 Contents
 
@@ -708,16 +698,8 @@ Every figure below is a median or count taken from a file under `results/` (late
 `results/itch/`, `results/differential_10M.txt`); the machine is an AMD EPYC 7003 cloud VM (8 vCPU, KVM), not
 bare metal and not Apple silicon.
 
-> Built a C++20 limit-order-book matching engine (price-time priority; limit/market/IOC/cancel/modify) with
-> bitmap-indexed array levels, intrusive lists, an object pool and a flat hash id map: **p99 120 ns per
-> order (synthetic, pinned core of an AMD EPYC cloud VM, timer overhead included), 29.3 M orders/s, 2.8x / 3.6x
-> the throughput of a `std::map`-based reference** (ablated one change at a time, zero hot-path heap
-> allocations proven with a counting allocator). Differential-tested against the reference on 10M-order streams
-> and ASan/UBSan/TSan-clean; replays a full 268.7M-message NASDAQ ITCH 5.0 day at **2.92 M msg/s** with **0
-> mismatches against an independent Python parser** over all 268.7M messages.
-
-(The 120 ns p99 is the narrow synthetic workload; the wide workload is 190 ns. The throughput gain is below the
-10x I was aiming for; see the honest notes above.)
+<!-- BEGIN:resume -->
+<!-- END:resume -->
 
 ## Reproducing everything
 
