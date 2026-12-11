@@ -8,3 +8,6 @@ target_link_libraries(me_alloc_proof PRIVATE me)
 
 add_executable(me_ring_bench ring_bench.cpp)
 target_link_libraries(me_ring_bench PRIVATE me Threads::Threads)
+
+add_executable(me_stream_stats stream_stats.cpp)
+target_link_libraries(me_stream_stats PRIVATE me)
