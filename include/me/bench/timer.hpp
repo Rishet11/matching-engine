@@ -8,6 +8,7 @@
 #pragma once
 
 #include <sched.h>
+#include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -210,6 +211,16 @@ inline TscGranularity measure_tsc_granularity(int n = 2000000) {
     counts[best] = 0;
   }
   return g;
+}
+
+// Involuntary context switches of the calling thread so far (the scheduler took the CPU away from it).
+// A pinned benchmark thread that is never preempted in the guest keeps this constant, so a delta over a
+// run (or over one stall of the hiccup probe) separates "another runnable task was scheduled on this vCPU"
+// from "the vCPU itself stopped running" (host preemption, interrupts), which leave it unchanged.
+inline std::uint64_t read_nivcsw() {
+  rusage ru{};
+  getrusage(RUSAGE_THREAD, &ru);
+  return static_cast<std::uint64_t>(ru.ru_nivcsw);
 }
 
 // ---- background load: 1-minute load average and what the OTHER vCPUs were doing during a run ----

@@ -250,10 +250,13 @@ def main():
     hic = rows("hiccups.csv")
     if hic:
         summary["hiccups"] = hic
+        with_cs = "gaps_ge_1ms_with_ctxsw" in hic[0]  # columns added once the probe started reading involuntary context switches
         tables["hiccups"] = md_table(
-            ["vCPU", "probe seconds", "stalls >= 20 us", ">= 100 us", ">= 1 ms", ">= 5 ms", "longest stall (us)", "time lost"],
+            ["vCPU", "probe seconds", "stalls >= 20 us", ">= 100 us", ">= 1 ms", ">= 5 ms", "longest stall (us)", "time lost"]
+            + (["stalls >= 20 us with a context switch", ">= 1 ms with a context switch", "context switches in probe (total)"] if with_cs else []),
             [[r["cpu"], f"{float(r['seconds']):.0f}", r["gaps_ge_20us"], r["gaps_ge_100us"], r["gaps_ge_1ms"], r["gaps_ge_5ms"],
-              fnum(float(r["max_gap_us"])), f"{float(r['lost_fraction']) * 100:.3f} %"] for r in hic])
+              fnum(float(r["max_gap_us"])), f"{float(r['lost_fraction']) * 100:.3f} %"]
+             + ([r["gaps_ge_20us_with_ctxsw"], r["gaps_ge_1ms_with_ctxsw"], r["nivcsw"]] if with_cs else []) for r in hic])
 
     # ------------------------------------------------------------------ ITCH
     itch = {}
@@ -362,7 +365,9 @@ def main():
         steals = sum(int(float(r["steal_ticks"])) for r in recs if r.get("steal_ticks") not in (None, "", "nan"))
         if not ls or not fs:
             return None
-        return [name, str(len(recs)), f"{med(ls):.2f}", f"{max(ls):.2f}", f"{med(fs):.1f} %", f"{max(fs):.1f} %", str(steals)]
+        cs = [int(float(r["nivcsw"])) for r in recs if r.get("nivcsw") not in (None, "", "nan")]
+        return [name, str(len(recs)), f"{med(ls):.2f}", f"{max(ls):.2f}", f"{med(fs):.1f} %", f"{max(fs):.1f} %", str(steals),
+                f"{sum(cs)} ({sum(1 for c in cs if c)} of {len(cs)} runs)" if cs else "n/a"]
     lrows = []
     for label, fname in (("latency, fenced timer", "latency_runs.csv"), ("latency, plain timer", "latency_plain_runs.csv"),
                          ("throughput", "throughput_runs.csv"), ("ring (producer + consumer vCPUs excluded)", "ring_runs.csv"),
@@ -376,13 +381,15 @@ def main():
         for f in sorted(glob.glob(os.path.join(RES, "itch", glob_pat))):
             j = json.load(open(f))
             if "loadavg1" in j:
-                recs.append({"loadavg1": j["loadavg1"], "other_cpu_busy_pct": j["other_cpu_busy_pct"], "steal_ticks": j.get("steal_ticks", 0)})
+                recs.append({"loadavg1": j["loadavg1"], "other_cpu_busy_pct": j["other_cpu_busy_pct"], "steal_ticks": j.get("steal_ticks", 0),
+                             "nivcsw": j.get("nivcsw")})
         r = load_row(label, recs) if recs else None
         if r:
             lrows.append(r)
     if lrows:
         tables["load"] = md_table(
-            ["stage", "runs", "loadavg 1 min (median)", "(max)", "other vCPUs busy (median)", "(max)", "steal ticks (sum)"], lrows)
+            ["stage", "runs", "loadavg 1 min (median)", "(max)", "other vCPUs busy (median)", "(max)", "steal ticks (sum)",
+             "involuntary context switches of the timed thread (sum)"], lrows)
         summary["load"] = lrows
     p = os.path.join(RES, "load_log.csv")
     if os.path.exists(p):

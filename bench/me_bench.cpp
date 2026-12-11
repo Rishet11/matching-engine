@@ -122,6 +122,7 @@ void latency_runs(const std::string& variant, const Stream& s, const Args& a, do
     const CpuTimes c0 = read_cpu_times(a.cpu);
     const OtherCpus o0 = read_other_cpus(a.cpu);
     const double load1 = read_loadavg1();
+    const std::uint64_t cs0 = read_nivcsw();
     const double w0 = mono_raw_seconds();
     if (a.timer == "plain") {
       for (std::size_t i = 0; i < timed; ++i) {
@@ -141,6 +142,7 @@ void latency_runs(const std::string& variant, const Stream& s, const Args& a, do
       }
     }
     const double wall = mono_raw_seconds() - w0;
+    const std::uint64_t ctxsw = read_nivcsw() - cs0;
     const CpuTimes c1 = read_cpu_times(a.cpu);
     const double foreign = other_busy_pct(o0, read_other_cpus(a.cpu));
     do_not_optimize(sink);
@@ -170,10 +172,10 @@ void latency_runs(const std::string& variant, const Stream& s, const Args& a, do
     auto pct = [&](const HdrHistogram& h, double p) { return ns(static_cast<double>(h.value_at_percentile(p))); };
 
     const double oh_med = a.timer == "plain" ? oh.plain_median_ns : oh.median_ns;
-    csv.row(fmt("%s,%s,%s,%d,%zu,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.4f,%.6f,%llu,%d,%d,%.6f,%.2f,%.2f", s.scenario.name.c_str(), variant.c_str(),
+    csv.row(fmt("%s,%s,%s,%d,%zu,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.4f,%.6f,%llu,%d,%d,%.6f,%.2f,%.2f,%llu", s.scenario.name.c_str(), variant.c_str(),
                 a.timer.c_str(), run, timed, pct(all, 50), pct(all, 90), pct(all, 99), pct(all, 99.9), pct(all, 99.99),
                 ns(static_cast<double>(all.max())), ns(all.mean()), oh_med, worst_rel * 100.0, ns_per_tick,
-                static_cast<unsigned long long>(c1.steal - c0.steal), a.cpu, cpu_end, wall, load1, foreign));
+                static_cast<unsigned long long>(c1.steal - c0.steal), a.cpu, cpu_end, wall, load1, foreign, static_cast<unsigned long long>(ctxsw)));
     static const char* tn[5] = {"limit", "market", "ioc", "cancel", "modify"};
     for (int t = 0; t < 5; ++t) {
       if (by_type[t].count() == 0) continue;
@@ -197,57 +199,75 @@ void throughput_runs(const std::string& variant, const Stream& s, const Args& a,
     const CpuTimes c0 = read_cpu_times(a.cpu);
     const OtherCpus o0 = read_other_cpus(a.cpu);
     const double load1 = read_loadavg1();
+    const std::uint64_t cs0 = read_nivcsw();
     const double t0 = mono_raw_seconds();
     for (std::size_t i = a.warmup; i < n; ++i) eng.process(s.cmds[i], sink);
     const double t1 = mono_raw_seconds();
+    const std::uint64_t ctxsw = read_nivcsw() - cs0;
     const CpuTimes c1 = read_cpu_times(a.cpu);
     const double foreign = other_busy_pct(o0, read_other_cpus(a.cpu));
     do_not_optimize(sink);
     const double secs = t1 - t0;
-    csv.row(fmt("%s,%s,%d,%zu,%.6f,%.0f,%.1f,%llu,%llu,%d,%.2f,%.2f", s.scenario.name.c_str(), variant.c_str(), run, timed, secs,
+    csv.row(fmt("%s,%s,%d,%zu,%.6f,%.0f,%.1f,%llu,%llu,%d,%.2f,%.2f,%llu", s.scenario.name.c_str(), variant.c_str(), run, timed, secs,
                 static_cast<double>(timed) / secs, secs * 1e9 / static_cast<double>(timed), (unsigned long long)sink.events,
-                (unsigned long long)(c1.steal - c0.steal), a.cpu, load1, foreign));
+                (unsigned long long)(c1.steal - c0.steal), a.cpu, load1, foreign, static_cast<unsigned long long>(ctxsw)));
   }
 }
 
 // ------------------------------------------------------------------ hiccup probe
 // Spins on the (unfenced) TSC on one pinned vCPU and records every gap between consecutive reads that
-// is >= 20 us. Nothing else runs in the loop, so a large gap means the vCPU was not executing our code
-// (hypervisor preemption, host interrupts, guest IRQs/ticks) - exactly the stalls that show up as
-// multi-millisecond tails in open-loop latency tests on a shared VM.
+// is >= 20 us. Nothing else runs in the loop, so a large gap means this thread was not executing
+// (preempted by another task in the guest, hypervisor preemption, interrupts) - exactly the stalls that show
+// up as multi-millisecond tails in open-loop latency tests on a shared VM. After every gap the thread's
+// involuntary-context-switch counter is read: if it moved, the guest scheduler ran something else on this
+// vCPU (in-guest contention); if it did not, the vCPU itself (or an interrupt) took the time.
 void run_hiccup(const Args& a, double ns_per_tick) {
   const double ticks_per_us = 1000.0 / ns_per_tick;
   const std::uint64_t thr = static_cast<std::uint64_t>(20.0 * ticks_per_us);
   struct Gap {
     double at_s, us;
+    bool ctxsw;
   };
   std::vector<Gap> gaps;
   gaps.reserve(1 << 20);
   const OtherCpus o0 = read_other_cpus(a.cpu);
   const double load1 = read_loadavg1();
+  const std::uint64_t cs_start = read_nivcsw();
+  std::uint64_t cs_last = cs_start;
   const std::uint64_t start = tsc_now();
   const std::uint64_t end = start + static_cast<std::uint64_t>(a.seconds * 1e9 / ns_per_tick);
   std::uint64_t prev = start, now = start;
   while (now < end) {
     now = tsc_now();
-    if (now - prev >= thr && gaps.size() < gaps.capacity())
-      gaps.push_back({static_cast<double>(prev - start) * ns_per_tick * 1e-9, static_cast<double>(now - prev) / ticks_per_us});
+    if (now - prev >= thr && gaps.size() < gaps.capacity()) {
+      const std::uint64_t cs = read_nivcsw();  // one syscall per stall, outside the measured gap
+      gaps.push_back({static_cast<double>(prev - start) * ns_per_tick * 1e-9, static_cast<double>(now - prev) / ticks_per_us, cs != cs_last});
+      cs_last = cs;
+      now = tsc_now();
+    }
     prev = now;
   }
   const double secs = static_cast<double>(now - start) * ns_per_tick * 1e-9;
-  std::size_t ge20 = gaps.size(), ge100 = 0, ge1k = 0, ge5k = 0;
-  double max_us = 0, lost_us = 0;
+  std::size_t ge20 = gaps.size(), ge100 = 0, ge1k = 0, ge5k = 0, cs20 = 0, cs1k = 0;
+  double max_us = 0, lost_us = 0, lost_cs_us = 0;
   for (const auto& g : gaps) {
     ge100 += g.us >= 100.0;
     ge1k += g.us >= 1000.0;
     ge5k += g.us >= 5000.0;
+    cs20 += g.ctxsw;
+    cs1k += g.ctxsw && g.us >= 1000.0;
+    if (g.ctxsw) lost_cs_us += g.us;
     max_us = std::max(max_us, g.us);
     lost_us += g.us;
   }
   const double foreign = other_busy_pct(o0, read_other_cpus(a.cpu));
-  Csv csv(a.out, "cpu,seconds,gaps_ge_20us,gaps_ge_100us,gaps_ge_1ms,gaps_ge_5ms,max_gap_us,lost_ms,lost_fraction,loadavg1,other_cpu_busy_pct");
-  csv.row(fmt("%d,%.2f,%zu,%zu,%zu,%zu,%.1f,%.3f,%.6f,%.2f,%.2f", a.cpu, secs, ge20, ge100, ge1k, ge5k, max_us, lost_us / 1000.0,
-              lost_us * 1e-6 / secs, load1, foreign));
+  const std::uint64_t cs_total = read_nivcsw() - cs_start;
+  Csv csv(a.out,
+          "cpu,seconds,gaps_ge_20us,gaps_ge_100us,gaps_ge_1ms,gaps_ge_5ms,max_gap_us,lost_ms,lost_fraction,loadavg1,other_cpu_busy_pct,"
+          "nivcsw,gaps_ge_20us_with_ctxsw,gaps_ge_1ms_with_ctxsw,lost_ms_with_ctxsw");
+  csv.row(fmt("%d,%.2f,%zu,%zu,%zu,%zu,%.1f,%.3f,%.6f,%.2f,%.2f,%llu,%zu,%zu,%.3f", a.cpu, secs, ge20, ge100, ge1k, ge5k, max_us,
+              lost_us / 1000.0, lost_us * 1e-6 / secs, load1, foreign, static_cast<unsigned long long>(cs_total), cs20, cs1k,
+              lost_cs_us / 1000.0));
 }
 
 }  // namespace
@@ -301,7 +321,7 @@ int main(int argc, char** argv) {
   if (a.mode == "latency") {
     Csv csv(a.out,
             "scenario,variant,timer,run,orders_timed,p50_ns,p90_ns,p99_ns,p99.9_ns,p99.99_ns,max_ns,mean_ns,timer_overhead_median_ns,"
-            "hist_vs_exact_max_err_pct,ns_per_tick,steal_ticks,cpu_requested,cpu_end,wall_s,loadavg1,other_cpu_busy_pct");
+            "hist_vs_exact_max_err_pct,ns_per_tick,steal_ticks,cpu_requested,cpu_end,wall_s,loadavg1,other_cpu_busy_pct,nivcsw");
     std::string types_path;
     if (!a.out.empty()) {
       types_path = a.out;
@@ -312,7 +332,7 @@ int main(int argc, char** argv) {
     for (const auto& v : variants)
       if (!with_engine(v, [&](auto tag) { latency_runs<typename decltype(tag)::type>(v, s, a, ns_per_tick, oh, csv, csv_types); })) usage();
   } else {
-    Csv csv(a.out, "scenario,variant,run,orders_timed,seconds,orders_per_sec,ns_per_order,events,steal_ticks,cpu,loadavg1,other_cpu_busy_pct");
+    Csv csv(a.out, "scenario,variant,run,orders_timed,seconds,orders_per_sec,ns_per_order,events,steal_ticks,cpu,loadavg1,other_cpu_busy_pct,nivcsw");
     for (const auto& v : variants)
       if (!with_engine(v, [&](auto tag) { throughput_runs<typename decltype(tag)::type>(v, s, a, csv); })) usage();
   }

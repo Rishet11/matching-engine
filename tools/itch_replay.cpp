@@ -62,6 +62,7 @@ int run(const Args& a) {
   const bench::CpuTimes cpu0 = bench::read_cpu_times(a.cpu);
   const bench::OtherCpus other0 = bench::read_other_cpus(a.cpu);
   const double load1 = bench::read_loadavg1();
+  const std::uint64_t cs0 = bench::read_nivcsw();
   const double t0 = bench::mono_raw_seconds();
   while (rd.next(m, len)) {
     if (a.end_ts_ns && len >= 11 && be48(m + off::kTimestamp) >= a.end_ts_ns) break;
@@ -78,6 +79,7 @@ int run(const Args& a) {
     if (a.max_messages && idx >= a.max_messages) break;
   }
   const double total = bench::mono_raw_seconds() - t0;
+  const std::uint64_t ctxsw = bench::read_nivcsw() - cs0;
   const bench::CpuTimes cpu1 = bench::read_cpu_times(a.cpu);
   double foreign_busy = bench::other_busy_pct(other0, bench::read_other_cpus(a.cpu));
   if (foreign_busy != foreign_busy) foreign_busy = -1;  // NaN: window shorter than one /proc/stat tick
@@ -122,8 +124,8 @@ int run(const Args& a) {
   std::printf("levels_at_end: in_band=%llu in_fallback=%llu  fallback_level_creations=%llu reanchors=%llu\n",
               (unsigned long long)band_levels, (unsigned long long)far_levels, (unsigned long long)far_inserts,
               (unsigned long long)reanchors);
-  std::printf("seconds: total=%.3f read=%.3f snapshot=%.3f parse_book=%.3f  steal_ticks=%llu  loadavg1=%.2f other_cpu_busy=%.1f%%\n", total, read_s,
-              snapshot_seconds, pb, (unsigned long long)(cpu1.steal - cpu0.steal), load1, foreign_busy);
+  std::printf("seconds: total=%.3f read=%.3f snapshot=%.3f parse_book=%.3f  steal_ticks=%llu  loadavg1=%.2f other_cpu_busy=%.1f%% nivcsw=%llu\n", total, read_s,
+              snapshot_seconds, pb, (unsigned long long)(cpu1.steal - cpu0.steal), load1, foreign_busy, (unsigned long long)ctxsw);
   std::printf("throughput: total=%.2f Mmsg/s   parse+book(excl. read)=%.2f Mmsg/s   (%.1f ns/msg)\n",
               static_cast<double>(c.total) / total / 1e6, static_cast<double>(c.total) / pb / 1e6, pb * 1e9 / static_cast<double>(c.total));
   if constexpr (requires(const Book& b) { b.checksum(); })
@@ -160,7 +162,8 @@ int run(const Args& a) {
       << "  \"reanchors\": " << reanchors << ",\n"
       << "  \"steal_ticks\": " << (cpu1.steal - cpu0.steal) << ",\n"
       << "  \"loadavg1\": " << load1 << ",\n"
-      << "  \"other_cpu_busy_pct\": " << foreign_busy << "\n}\n";
+      << "  \"other_cpu_busy_pct\": " << foreign_busy << ",\n"
+      << "  \"nivcsw\": " << ctxsw << "\n}\n";
   }
   return 0;
 }
