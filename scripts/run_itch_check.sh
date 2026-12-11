@@ -11,7 +11,7 @@
 # FULL=1 skips the slice and cross-checks the WHOLE day (needs the inflated file RAW; the Python run then
 # takes ~11 minutes). Outputs are then written with a "fullday_" prefix.
 #
-# env: BUILD (cmake build dir, default build), GZ (day file, default data/...gz), RAW, WORK (scratch dir), OUT (results dir), END_TS, CKPT, FULL, PY
+# env: BUILD (cmake build dir, default build), GZ (day file, default data/...gz), RAW, WORK (scratch dir), OUT (results dir), END_TS, CKPT, FULL, PY, LOCKFILE
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(dirname "$HERE")
@@ -23,6 +23,8 @@ OUT=${OUT:-$ROOT/results/itch}
 END_TS=${END_TS:-10:30}
 CKPT=${CKPT:-$([ -n "${FULL:-}" ] && echo 20000000 || echo 5000000)}
 PY=${PY:-python3}
+# LOCKFILE=/tmp/vm-bench.lock makes every heavy command run as `flock $LOCKFILE <command>` (shared VM).
+heavy() { if [ -n "${LOCKFILE:-}" ]; then flock "$LOCKFILE" "$@"; else "$@"; fi; }
 mkdir -p "$WORK" "$OUT"
 
 if [ -n "${FULL:-}" ]; then
@@ -31,27 +33,27 @@ if [ -n "${FULL:-}" ]; then
   PYIN=$RAW
   echo "== 1. whole-day cross-check: no slicing"
   echo "== 2. C++ replay of the whole day (variant E)"
-  "$BUILD/tools/itch_replay" --input "$RAW" --checkpoint-every "$CKPT" \
+  heavy "$BUILD/tools/itch_replay" --input "$RAW" --checkpoint-every "$CKPT" \
       --snapshot "$WORK/cpp_snapshot.tsv" --counts "$WORK/cpp_counts.tsv" --json "$OUT/${TAG}cpp_replay.json" | tee "$OUT/${TAG}cpp_replay.txt"
 else
   TAG=
   PYIN=$WORK/prefix.itch
   echo "== 1. cut prefix up to $END_TS"
-  "$BUILD/tools/itch_slice" --input "$GZ" --end-ts "$END_TS" --output "$WORK/prefix.itch" | tee "$OUT/slice.txt"
+  heavy "$BUILD/tools/itch_slice" --input "$GZ" --end-ts "$END_TS" --output "$WORK/prefix.itch" | tee "$OUT/slice.txt"
   SIZE=$(stat -c %s "$WORK/prefix.itch")
   if [ -f "$RAW" ]; then
     echo "== 1b. verify slice is byte-identical to the head of the independently inflated file (gzip -dc)"
-    cmp -n "$SIZE" "$WORK/prefix.itch" "$RAW" && echo "slice == first $SIZE bytes of raw file" | tee -a "$OUT/slice.txt"
+    heavy cmp -n "$SIZE" "$WORK/prefix.itch" "$RAW" && echo "slice == first $SIZE bytes of raw file" | tee -a "$OUT/slice.txt"
   fi
 
   echo "== 2. C++ replay of the prefix (variant E)"
-  "$BUILD/tools/itch_replay" --input "$GZ" --end-ts "$END_TS" --checkpoint-every "$CKPT" \
+  heavy "$BUILD/tools/itch_replay" --input "$GZ" --end-ts "$END_TS" --checkpoint-every "$CKPT" \
       --snapshot "$WORK/cpp_snapshot.tsv" --counts "$WORK/cpp_counts.tsv" --json "$OUT/cpp_prefix_replay.json" | tee "$OUT/cpp_prefix_replay.txt"
 fi
 
 echo "== 3. independent Python parser over the same prefix (slow: minutes)"
 START=$(date +%s)
-"$PY" -I "$HERE/itch_check.py" "$PYIN" --checkpoint-every "$CKPT" \
+heavy "$PY" -I "$HERE/itch_check.py" "$PYIN" --checkpoint-every "$CKPT" \
     --snapshot "$WORK/py_snapshot.tsv" --counts "$WORK/py_counts.tsv" 2>&1 | tee "$OUT/${TAG}python_run.txt"
 echo "python_seconds=$(( $(date +%s) - START ))" | tee -a "$OUT/${TAG}python_run.txt"
 

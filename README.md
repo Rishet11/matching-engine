@@ -746,6 +746,10 @@ scripts/run_benchmarks.sh                 # ~40 min on the reference VM; QUICK=1
 python3 scripts/update_readme.py          # splice results/tables.md into the tables of this README
 ```
 
+On a shared machine set `LOCKFILE=/tmp/vm-bench.lock` (any path): every heavy command of the three scripts then
+runs as `flock $LOCKFILE <command>`, so only one job at a time uses the box; the benchmark binaries also record
+the load average and the other vCPUs' busy share during every run.
+
 Paths, core numbers and run counts are environment variables of the scripts (`BUILD`, `GZ`, `RAW`, `CPU`, `PCPU`,
 `RUNS`, `ITCH_RUNS`, `ONLY=<stage,...>`; see the header of each script). Pick `CPU`/`PCPU` as two
 vCPUs that are otherwise idle. The engine, ITCH and test sources (`include/`, `tools/`, `tests/`) are byte-identical

@@ -111,6 +111,7 @@ struct RunResult {
   double svc_p50 = kNA, svc_p99 = kNA, svc_p999 = kNA;
   std::uint64_t steal = 0;
   std::size_t orders = 0;
+  double loadavg1 = kNA, foreign_busy_pct = kNA;  // background load while the run executed (all other vCPUs)
 };
 
 // ------------------------------------------------------------ direct (no ring)
@@ -300,19 +301,24 @@ int main(int argc, char** argv) {
   if (!a.out.empty()) {
     csv.open(a.out);
     csv << "scenario,mode,target_msgs_per_sec,run,orders,achieved_msgs_per_sec,lat_p50_ns,lat_p90_ns,lat_p99_ns,lat_p99.9_ns,svc_p50_ns,svc_p99_ns,"
-           "svc_p99.9_ns,ring_capacity,producer_cpu,consumer_cpu,steal_ticks,tsc_offset_ns,ping_one_way_ns\n";
+           "svc_p99.9_ns,ring_capacity,producer_cpu,consumer_cpu,steal_ticks,tsc_offset_ns,ping_one_way_ns,loadavg1,other_cpu_busy_pct\n";
   }
   auto emit = [&](const char* mode, double rate, int run, const RunResult& r) {
-    const std::string row = fmt("%s,%s,%.0f,%d,%zu,%.0f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%zu,%d,%d,%llu,%.1f,%.1f", a.scenario.c_str(), mode, rate,
+    const std::string row = fmt("%s,%s,%.0f,%d,%zu,%.0f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%zu,%d,%d,%llu,%.1f,%.1f,%.2f,%.2f", a.scenario.c_str(), mode, rate,
                                 run, r.orders, r.msgs_per_sec, r.lat_p50, r.lat_p90, r.lat_p99, r.lat_p999, r.svc_p50, r.svc_p99, r.svc_p999,
                                 std::strncmp(mode, "direct", 6) == 0 ? std::size_t{0} : a.capacity, a.producer_cpu, a.consumer_cpu,
-                                (unsigned long long)r.steal, skew.offset_ns, skew.one_way_ns);
+                                (unsigned long long)r.steal, skew.offset_ns, skew.one_way_ns, r.loadavg1, r.foreign_busy_pct);
     std::printf("%s\n", row.c_str());
     if (csv.is_open()) csv << row << "\n";
   };
   auto go = [&](const char* mode, double rate, int run, auto&& fn) {
     skew = estimate_skew(a.producer_cpu, a.consumer_cpu, ns_per_tick);
-    emit(mode, rate, run, fn());
+    const OtherCpus o0 = read_other_cpus(a.producer_cpu, a.consumer_cpu);
+    const double l1 = read_loadavg1();
+    RunResult r = fn();
+    r.loadavg1 = l1;
+    r.foreign_busy_pct = other_busy_pct(o0, read_other_cpus(a.producer_cpu, a.consumer_cpu));
+    emit(mode, rate, run, r);
   };
   for (int run = 0; run < a.runs; ++run) go("direct_throughput", 0, run, [&] { return run_direct_throughput(s, a, ns_per_tick); });
   for (int run = 0; run < a.runs; ++run) go("ring_throughput", 0, run, [&] { return run_ring(s, a, ns_per_tick, 0); });

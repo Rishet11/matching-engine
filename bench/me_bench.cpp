@@ -120,6 +120,8 @@ void latency_runs(const std::string& variant, const Stream& s, const Args& a, do
     CountingSink sink;
     for (std::size_t i = 0; i < a.warmup; ++i) eng.process(s.cmds[i], sink);
     const CpuTimes c0 = read_cpu_times(a.cpu);
+    const OtherCpus o0 = read_other_cpus(a.cpu);
+    const double load1 = read_loadavg1();
     const double w0 = mono_raw_seconds();
     if (a.timer == "plain") {
       for (std::size_t i = 0; i < timed; ++i) {
@@ -140,6 +142,7 @@ void latency_runs(const std::string& variant, const Stream& s, const Args& a, do
     }
     const double wall = mono_raw_seconds() - w0;
     const CpuTimes c1 = read_cpu_times(a.cpu);
+    const double foreign = other_busy_pct(o0, read_other_cpus(a.cpu));
     do_not_optimize(sink);
     const int cpu_end = current_cpu();
 
@@ -167,10 +170,10 @@ void latency_runs(const std::string& variant, const Stream& s, const Args& a, do
     auto pct = [&](const HdrHistogram& h, double p) { return ns(static_cast<double>(h.value_at_percentile(p))); };
 
     const double oh_med = a.timer == "plain" ? oh.plain_median_ns : oh.median_ns;
-    csv.row(fmt("%s,%s,%s,%d,%zu,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.4f,%.6f,%llu,%d,%d,%.6f", s.scenario.name.c_str(), variant.c_str(),
+    csv.row(fmt("%s,%s,%s,%d,%zu,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.4f,%.6f,%llu,%d,%d,%.6f,%.2f,%.2f", s.scenario.name.c_str(), variant.c_str(),
                 a.timer.c_str(), run, timed, pct(all, 50), pct(all, 90), pct(all, 99), pct(all, 99.9), pct(all, 99.99),
                 ns(static_cast<double>(all.max())), ns(all.mean()), oh_med, worst_rel * 100.0, ns_per_tick,
-                static_cast<unsigned long long>(c1.steal - c0.steal), a.cpu, cpu_end, wall));
+                static_cast<unsigned long long>(c1.steal - c0.steal), a.cpu, cpu_end, wall, load1, foreign));
     static const char* tn[5] = {"limit", "market", "ioc", "cancel", "modify"};
     for (int t = 0; t < 5; ++t) {
       if (by_type[t].count() == 0) continue;
@@ -192,15 +195,18 @@ void throughput_runs(const std::string& variant, const Stream& s, const Args& a,
     CountingSink sink;
     for (std::size_t i = 0; i < a.warmup; ++i) eng.process(s.cmds[i], sink);
     const CpuTimes c0 = read_cpu_times(a.cpu);
+    const OtherCpus o0 = read_other_cpus(a.cpu);
+    const double load1 = read_loadavg1();
     const double t0 = mono_raw_seconds();
     for (std::size_t i = a.warmup; i < n; ++i) eng.process(s.cmds[i], sink);
     const double t1 = mono_raw_seconds();
     const CpuTimes c1 = read_cpu_times(a.cpu);
+    const double foreign = other_busy_pct(o0, read_other_cpus(a.cpu));
     do_not_optimize(sink);
     const double secs = t1 - t0;
-    csv.row(fmt("%s,%s,%d,%zu,%.6f,%.0f,%.1f,%llu,%llu,%d", s.scenario.name.c_str(), variant.c_str(), run, timed, secs,
+    csv.row(fmt("%s,%s,%d,%zu,%.6f,%.0f,%.1f,%llu,%llu,%d,%.2f,%.2f", s.scenario.name.c_str(), variant.c_str(), run, timed, secs,
                 static_cast<double>(timed) / secs, secs * 1e9 / static_cast<double>(timed), (unsigned long long)sink.events,
-                (unsigned long long)(c1.steal - c0.steal), a.cpu));
+                (unsigned long long)(c1.steal - c0.steal), a.cpu, load1, foreign));
   }
 }
 
@@ -217,6 +223,8 @@ void run_hiccup(const Args& a, double ns_per_tick) {
   };
   std::vector<Gap> gaps;
   gaps.reserve(1 << 20);
+  const OtherCpus o0 = read_other_cpus(a.cpu);
+  const double load1 = read_loadavg1();
   const std::uint64_t start = tsc_now();
   const std::uint64_t end = start + static_cast<std::uint64_t>(a.seconds * 1e9 / ns_per_tick);
   std::uint64_t prev = start, now = start;
@@ -236,8 +244,10 @@ void run_hiccup(const Args& a, double ns_per_tick) {
     max_us = std::max(max_us, g.us);
     lost_us += g.us;
   }
-  Csv csv(a.out, "cpu,seconds,gaps_ge_20us,gaps_ge_100us,gaps_ge_1ms,gaps_ge_5ms,max_gap_us,lost_ms,lost_fraction");
-  csv.row(fmt("%d,%.2f,%zu,%zu,%zu,%zu,%.1f,%.3f,%.6f", a.cpu, secs, ge20, ge100, ge1k, ge5k, max_us, lost_us / 1000.0, lost_us * 1e-6 / secs));
+  const double foreign = other_busy_pct(o0, read_other_cpus(a.cpu));
+  Csv csv(a.out, "cpu,seconds,gaps_ge_20us,gaps_ge_100us,gaps_ge_1ms,gaps_ge_5ms,max_gap_us,lost_ms,lost_fraction,loadavg1,other_cpu_busy_pct");
+  csv.row(fmt("%d,%.2f,%zu,%zu,%zu,%zu,%.1f,%.3f,%.6f,%.2f,%.2f", a.cpu, secs, ge20, ge100, ge1k, ge5k, max_us, lost_us / 1000.0,
+              lost_us * 1e-6 / secs, load1, foreign));
 }
 
 }  // namespace
@@ -291,7 +301,7 @@ int main(int argc, char** argv) {
   if (a.mode == "latency") {
     Csv csv(a.out,
             "scenario,variant,timer,run,orders_timed,p50_ns,p90_ns,p99_ns,p99.9_ns,p99.99_ns,max_ns,mean_ns,timer_overhead_median_ns,"
-            "hist_vs_exact_max_err_pct,ns_per_tick,steal_ticks,cpu_requested,cpu_end,wall_s");
+            "hist_vs_exact_max_err_pct,ns_per_tick,steal_ticks,cpu_requested,cpu_end,wall_s,loadavg1,other_cpu_busy_pct");
     std::string types_path;
     if (!a.out.empty()) {
       types_path = a.out;
@@ -302,7 +312,7 @@ int main(int argc, char** argv) {
     for (const auto& v : variants)
       if (!with_engine(v, [&](auto tag) { latency_runs<typename decltype(tag)::type>(v, s, a, ns_per_tick, oh, csv, csv_types); })) usage();
   } else {
-    Csv csv(a.out, "scenario,variant,run,orders_timed,seconds,orders_per_sec,ns_per_order,events,steal_ticks,cpu");
+    Csv csv(a.out, "scenario,variant,run,orders_timed,seconds,orders_per_sec,ns_per_order,events,steal_ticks,cpu,loadavg1,other_cpu_busy_pct");
     for (const auto& v : variants)
       if (!with_engine(v, [&](auto tag) { throughput_runs<typename decltype(tag)::type>(v, s, a, csv); })) usage();
   }

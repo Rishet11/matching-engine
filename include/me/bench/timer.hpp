@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <numeric>
 #include <sstream>
 #include <string>
@@ -209,6 +210,40 @@ inline TscGranularity measure_tsc_granularity(int n = 2000000) {
     counts[best] = 0;
   }
   return g;
+}
+
+// ---- background load: 1-minute load average and what the OTHER vCPUs were doing during a run ----
+inline double read_loadavg1() {
+  std::ifstream f("/proc/loadavg");
+  double v = -1;
+  f >> v;
+  return v;
+}
+struct OtherCpus {
+  std::uint64_t busy = 0, total = 0;
+};
+// Sum of /proc/stat counters over every CPU except the (up to two) pinned ones. busy = user+nice+system+irq+softirq.
+inline OtherCpus read_other_cpus(int pinned_a, int pinned_b = -1) {
+  std::ifstream f("/proc/stat");
+  std::string line;
+  OtherCpus o;
+  while (std::getline(f, line)) {
+    if (line.compare(0, 3, "cpu") != 0 || line.size() < 4 || line[3] == ' ') continue;
+    const int id = std::atoi(line.c_str() + 3);
+    if (id == pinned_a || id == pinned_b) continue;
+    std::istringstream is(line.substr(line.find(' ')));
+    CpuTimes t;
+    is >> t.user >> t.nice >> t.system >> t.idle >> t.iowait >> t.irq >> t.softirq >> t.steal;
+    o.busy += t.busy();
+    o.total += t.total();
+  }
+  return o;
+}
+// Percent of the other vCPUs' time that was busy between two snapshots (NaN if the window was shorter than a tick).
+inline double other_busy_pct(const OtherCpus& a, const OtherCpus& b) {
+  const std::uint64_t dt = b.total - a.total;
+  if (dt == 0) return std::numeric_limits<double>::quiet_NaN();
+  return 100.0 * static_cast<double>(b.busy - a.busy) / static_cast<double>(dt);
 }
 
 }  // namespace me::bench

@@ -339,6 +339,39 @@ def main():
             tables[key] = md_table(["type", "message", f"count ({title})", "share"], body, ["l", "l", "r", "r"])
     summary["itch"] = itch
 
+    # ------------------------------------------------------------------ background load during each timed stage
+    def load_row(name, recs, lcol="loadavg1", fcol="other_cpu_busy_pct"):
+        ls = [float(r[lcol]) for r in recs if r.get(lcol) not in (None, "", "nan")]
+        fs = [float(r[fcol]) for r in recs if r.get(fcol) not in (None, "", "nan") and float(r[fcol]) >= 0]
+        steals = sum(int(float(r["steal_ticks"])) for r in recs if r.get("steal_ticks") not in (None, "", "nan"))
+        if not ls or not fs:
+            return None
+        return [name, str(len(recs)), f"{med(ls):.2f}", f"{max(ls):.2f}", f"{med(fs):.1f} %", f"{max(fs):.1f} %", str(steals)]
+    lrows = []
+    for label, fname in (("latency, fenced timer", "latency_runs.csv"), ("latency, plain timer", "latency_plain_runs.csv"),
+                         ("throughput", "throughput_runs.csv"), ("ring (producer + consumer vCPUs excluded)", "ring_runs.csv"),
+                         ("hiccup probe", "hiccups.csv")):
+        rs = rows(fname)
+        r = load_row(label, rs) if rs else None
+        if r:
+            lrows.append(r)
+    for label, glob_pat in (("ITCH full-day replays", "fullday_*_*.json"), ("ITCH ablation runs", "ablation_*_run*.json")):
+        recs = []
+        for f in sorted(glob.glob(os.path.join(RES, "itch", glob_pat))):
+            j = json.load(open(f))
+            if "loadavg1" in j:
+                recs.append({"loadavg1": j["loadavg1"], "other_cpu_busy_pct": j["other_cpu_busy_pct"], "steal_ticks": j.get("steal_ticks", 0)})
+        r = load_row(label, recs) if recs else None
+        if r:
+            lrows.append(r)
+    if lrows:
+        tables["load"] = md_table(
+            ["stage", "runs", "loadavg 1 min (median)", "(max)", "other vCPUs busy (median)", "(max)", "steal ticks (sum)"], lrows)
+        summary["load"] = lrows
+    p = os.path.join(RES, "load_log.csv")
+    if os.path.exists(p):
+        summary["load_log"] = list(csv.DictReader(open(p)))
+
     # tests / long runs (plain text logs captured by the runner)
     for name in ("differential_10M.txt", "tests_summary.txt"):
         p = os.path.join(RES, name)
