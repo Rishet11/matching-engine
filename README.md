@@ -151,7 +151,7 @@ Four independent layers, strongest first.
    exactly 1, 2, 3, ...; nothing crossable is left behind.
 3. **The tests are tested.** `scripts/mutation_check.py` injects 12 deliberate bugs into the optimized
    engine (fill at the taker's price, off-by-one crossing test, LIFO instead of FIFO, stale level totals,
-   best-level not recomputed, a broken hash-map shift, a modify that keeps priority, an IOC remainder that
+   a partial maker fill that forgets to reduce the maker's quantity, best-level not recomputed, a broken hash-map shift, a modify that keeps priority, an IOC remainder that
    rests, a market remainder reported with the wrong quantity, a missing duplicate-id check, a stale
    pool handle) and requires the differential run to fail for each. All 12 are killed
    (`results/mutation_check.txt`); the first version of the generator let one survive (the market-remainder
