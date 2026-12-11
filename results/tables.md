@@ -255,6 +255,20 @@
 | Tests | 433 unit/property tests pass on Release and under ASan + UBSan; the SPSC ring tests are TSan-clean |
 <!-- END:headline -->
 
+<!-- BEGIN:glance -->
+|  | Result |
+| :--- | :--- |
+| Latency per order, narrow stream (p50 / p99 / p99.9) | **60 / 120 / 281 ns** |
+| Latency per order, wide stream (p50 / p99 / p99.9) | **70 / 200 / 391 ns** |
+| Throughput, narrow / wide | **30.1 / 20.4 M orders/s** |
+| Speed-up over the naive reference engine, narrow / wide | **2.8x / 3.4x** (the >= 10x target is NOT met) |
+| Heap allocations on the hot path, narrow / wide | **0 / 0** (counted with a replaced `operator new`) |
+| NASDAQ ITCH 5.0 full-day replay (268,744,780 messages) | **3.07 M msg/s** (parse + book) |
+| ITCH book vs an independent Python parser, whole day | **0 mismatches** at 13 checkpoints |
+
+Machine: AMD EPYC 7003 cloud VM (8 vCPU, KVM), matching thread pinned to one vCPU. Latencies are service time per order, quantised to ~10 ns, and include ~30 ns of timer cost (measured, not subtracted).
+<!-- END:glance -->
+
 <!-- BEGIN:resume -->
 > Built a C++20 limit-order-book matching engine (price-time priority; limit/market/IOC/cancel/modify) with bitmap-indexed array levels, intrusive lists, an object pool and a flat hash id map: **p99 120 ns per order** (synthetic flow, one pinned vCPU of an AMD EPYC cloud VM; timings quantised to ~10 ns, ~30 ns timer overhead included), **30.1 M orders/s, 2.8x / 3.4x the throughput of a `std::map`-based reference** (narrow / wide workload; ablated one change at a time; zero hot-path heap allocations proven with a counting allocator). Differential-tested against the reference on 10M-order streams; unit tests ASan/UBSan-clean and a TSan-clean SPSC ring; replays a full 268.7M-message NASDAQ ITCH 5.0 day at 3.07 M msg/s (parse + book) with 0 mismatches at 13 checkpoints across the full day (top of book per symbol and per-type counts) against an independent Python parser.
 >
