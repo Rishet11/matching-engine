@@ -6,7 +6,7 @@ optimized engine's headers, build tests/difftest_main.cpp against the mutated
 copy and run a short differential run. Every mutant must be KILLED (non-zero
 exit status). Usage: scripts/mutation_check.py [--orders 200000]
 """
-import argparse, os, shutil, subprocess, sys, tempfile
+import argparse, os, shutil, signal, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -69,7 +69,17 @@ def main():
             run = subprocess.run([exe, "--orders", str(args.orders), "--seed", "1"], capture_output=True, text=True)
             killed = run.returncode != 0
             first = next((l for l in run.stdout.splitlines() if l.startswith("FAILED")), "")
-            print(f"[{n:2}] {'KILLED  ' if killed else 'SURVIVED'} {desc}\n       {first[:150]}")
+            if run.returncode < 0:  # died from a signal (crash / abort): a kill, but not by a differential mismatch
+                try:
+                    how = f"killed by signal {-run.returncode} ({signal.Signals(-run.returncode).name})"
+                except ValueError:
+                    how = f"killed by signal {-run.returncode}"
+            else:
+                how = f"exit code {run.returncode}"
+            if not first and killed:
+                tail = (run.stderr.strip().splitlines() or run.stdout.strip().splitlines() or [""])[-1]
+                first = f"no differential mismatch reported; process {how}" + (f"; last output: {tail}" if tail else "")
+            print(f"[{n:2}] {'KILLED  ' if killed else 'SURVIVED'} ({how}) {desc}\n       {first[:200]}")
             if not killed:
                 survivors.append(desc)
     print(f"\n{len(MUTATIONS) - len(survivors)}/{len(MUTATIONS)} mutants killed")
