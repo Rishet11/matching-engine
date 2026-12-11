@@ -261,8 +261,8 @@ Benchmarks and tools are built by default (`-DME_BUILD_BENCH=OFF` to skip); `-ma
 ITCH replay of the real file:
 
 ```bash
-build/tools/itch_replay --input 12302019.NASDAQ_ITCH50.gz --variant E --cpu 2     # whole day
-build/tools/itch_replay --input day.gz --end-ts 10:30 --checkpoint-every 5000000 \
+build/tools/itch_replay --input data/12302019.NASDAQ_ITCH50.gz --variant E --cpu 2     # whole day
+build/tools/itch_replay --input data/12302019.NASDAQ_ITCH50.gz --end-ts 10:30 --checkpoint-every 5000000 \
         --snapshot snap.tsv --counts counts.tsv                                    # prefix + snapshots
 scripts/run_itch_check.sh                                                           # full C++ vs Python cross-check
 ```
@@ -722,17 +722,19 @@ bare metal and not Apple silicon.
 ## Reproducing everything
 
 ```bash
-# 0. toolchain: g++ >= 13 (C++20), CMake >= 3.20, Ninja, zlib; Python 3 with matplotlib for the charts
-python3 -m venv /tmp/venv && /tmp/venv/bin/pip install matplotlib numpy       # only needed for scripts/make_report.py
+# 0. toolchain: g++ >= 13 (C++20), CMake >= 3.20, Ninja, zlib, util-linux (taskset, flock), Python 3.
+#    matplotlib is needed only for the PNG charts (the report script skips charts without it):
+python3 -m venv .venv && .venv/bin/pip install matplotlib && export PY=$PWD/.venv/bin/python
 
-# 1. build everything Release with the long differential test registered
-cmake -S . -B /tmp/build/rel -G Ninja -DCMAKE_BUILD_TYPE=Release -DME_LONG_TESTS=ON
-cmake --build /tmp/build/rel
+# 1. build Release with the long differential test registered (everything below uses ./build by default)
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DME_LONG_TESTS=ON
+cmake --build build
 
-# 2. data (not committed): the 2019-12-30 NASDAQ ITCH 5.0 file, then verify integrity and (optionally) inflate it
-curl -LO "https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/12302019.NASDAQ_ITCH50.gz"    # 3,524,013,057 bytes
-gzip -t 12302019.NASDAQ_ITCH50.gz && echo OK                                       # Nasdaq publishes no checksum
-gzip -dc 12302019.NASDAQ_ITCH50.gz > 12302019.NASDAQ_ITCH50.raw                    # 8,251,407,909 bytes (optional; faster input)
+# 2. data (git-ignored, never committed): the 2019-12-30 NASDAQ ITCH 5.0 file, integrity check, inflated copy
+mkdir -p data
+curl -L -o data/12302019.NASDAQ_ITCH50.gz "https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/12302019.NASDAQ_ITCH50.gz"   # 3,524,013,057 bytes
+gzip -t data/12302019.NASDAQ_ITCH50.gz && echo OK                       # Nasdaq publishes no checksum, so gzip -t it is
+gzip -dc data/12302019.NASDAQ_ITCH50.gz > data/12302019.NASDAQ_ITCH50.raw   # 8,251,407,909 bytes (optional; faster input)
 
 # 3. correctness evidence -> results/*.txt (10M differential x5, ctest, ASan/UBSan, TSan, mutation check)
 scripts/run_long_checks.sh

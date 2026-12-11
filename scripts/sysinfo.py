@@ -16,8 +16,9 @@ def sh(cmd):
 
 
 def main():
-    out = sys.argv[1] if len(sys.argv) > 1 else "results/system.json"
-    build = sys.argv[2] if len(sys.argv) > 2 else "/tmp/build/rel"
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, "results", "system.json")
+    build = sys.argv[2] if len(sys.argv) > 2 else os.path.join(root, "build")
     lscpu = {}
     for line in sh("lscpu").splitlines():
         if ":" in line:

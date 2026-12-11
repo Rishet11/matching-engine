@@ -11,17 +11,18 @@
 # FULL=1 skips the slice and cross-checks the WHOLE day (needs the inflated file RAW; the Python run then
 # takes ~11 minutes). Outputs are then written with a "fullday_" prefix.
 #
-# env: BUILD (cmake build dir), GZ (day file), WORK (scratch dir), OUT (results dir), END_TS, CKPT, FULL
+# env: BUILD (cmake build dir, default build), GZ (day file, default data/...gz), RAW, WORK (scratch dir), OUT (results dir), END_TS, CKPT, FULL, PY
 set -euo pipefail
-BUILD=${BUILD:-/tmp/build/rel}
-GZ=${GZ:-/tmp/data/itch/12302019.NASDAQ_ITCH50.gz}
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(dirname "$HERE")
+BUILD=${BUILD:-$ROOT/build}
+GZ=${GZ:-$ROOT/data/12302019.NASDAQ_ITCH50.gz}
 RAW=${RAW:-${GZ%.gz}.raw}
-WORK=${WORK:-/tmp/itchwork}
-OUT=${OUT:-$(dirname "$0")/../results/itch}
+WORK=${WORK:-${TMPDIR:-/tmp}/itchwork}
+OUT=${OUT:-$ROOT/results/itch}
 END_TS=${END_TS:-10:30}
 CKPT=${CKPT:-$([ -n "${FULL:-}" ] && echo 20000000 || echo 5000000)}
-HERE=$(cd "$(dirname "$0")" && pwd)
-PY=${PY:-/tmp/venv/bin/python}
+PY=${PY:-python3}
 mkdir -p "$WORK" "$OUT"
 
 if [ -n "${FULL:-}" ]; then

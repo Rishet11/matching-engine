@@ -7,15 +7,15 @@
 #   results/mutation_check.txt     injected-bug check: every mutant must be killed
 #
 # usage: scripts/run_long_checks.sh [stage ...]    stages: diff ctest asan tsan mutation (default: all)
-# env:   BUILD=/tmp/build/rel (Release, built with -DME_LONG_TESTS=ON)  BUILD_ASAN=/tmp/build/asan  BUILD_TSAN=/tmp/build/tsan
+# env:   BUILD=build (Release, built with -DME_LONG_TESTS=ON)  BUILD_ASAN=build-asan  BUILD_TSAN=build-tsan
 #        N=10000000  ASAN_ORDERS=300000
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(dirname "$HERE")
 R="$ROOT/results"
-BUILD=${BUILD:-/tmp/build/rel}
-BUILD_ASAN=${BUILD_ASAN:-/tmp/build/asan}
-BUILD_TSAN=${BUILD_TSAN:-/tmp/build/tsan}
+BUILD=${BUILD:-$ROOT/build}
+BUILD_ASAN=${BUILD_ASAN:-$ROOT/build-asan}
+BUILD_TSAN=${BUILD_TSAN:-$ROOT/build-tsan}
 N=${N:-10000000}
 ASAN_ORDERS=${ASAN_ORDERS:-300000}
 PY=${PY:-python3}

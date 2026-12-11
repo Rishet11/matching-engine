@@ -2,17 +2,18 @@
 # Runs every benchmark and writes CSV/JSON/PNG into results/.
 #   scripts/run_benchmarks.sh            full run (~25 min on the reference VM; needs the ITCH day file for the ITCH stages)
 #   QUICK=1 scripts/run_benchmarks.sh    small smoke run (synthetic stages only, few runs)
-#   ONLY=hiccup,itch_ablation scripts/run_benchmarks.sh    run just some stages (names: sys hiccup latency throughput alloc ring itch_full itch_ablation)
-# env: BUILD=/tmp/build/rel  GZ=/path/to/12302019.NASDAQ_ITCH50.gz  RAW=/path/to/uncompressed  CPU=2  PCPU=4  RUNS=7
-#      ITCH_RUNS=7 (runs per variant in the ITCH ablation)  HICCUP_S=30 (seconds per vCPU)
+#   ONLY=hiccup,itch_ablation scripts/run_benchmarks.sh    run just some stages
+#                                         (names: sys hiccup latency throughput alloc ring itch_full itch_ablation)
+# env: BUILD=build  PY=python3  CPU=2 (matching vCPU)  PCPU=4 (feeder vCPU)  RUNS=7  ITCH_RUNS=7  HICCUP_S=30
+#      GZ=data/12302019.NASDAQ_ITCH50.gz  RAW=<inflated file, default ${GZ%.gz}.raw>
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(dirname "$HERE")
-BUILD=${BUILD:-/tmp/build/rel}
+BUILD=${BUILD:-$ROOT/build}
 CPU=${CPU:-2}          # pinned core for the matching thread
 PCPU=${PCPU:-4}        # pinned core for the feeder thread (ring benchmark)
-PY=${PY:-/tmp/venv/bin/python}
-GZ=${GZ:-/tmp/data/itch/12302019.NASDAQ_ITCH50.gz}
+PY=${PY:-python3}
+GZ=${GZ:-$ROOT/data/12302019.NASDAQ_ITCH50.gz}
 RAW=${RAW:-${GZ%.gz}.raw}
 R="$ROOT/results"
 mkdir -p "$R/itch"
