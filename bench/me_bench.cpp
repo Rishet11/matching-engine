@@ -286,9 +286,10 @@ int main(int argc, char** argv) {
     const TscGranularity g = measure_tsc_granularity();
     std::printf(
         "tsc_backtoback_samples,%llu\ntsc_zero_delta_fraction,%.4f\ntsc_min_nonzero_delta_ticks,%llu\n"
-        "tsc_delta_gcd_ticks,%llu\ntsc_distinct_residues_mod_gcd,%llu\ntsc_quantum_ns,%.3f\n",
-        (unsigned long long)g.samples, g.zero_delta_fraction, (unsigned long long)g.min_nonzero_delta, (unsigned long long)g.delta_gcd,
-        (unsigned long long)g.distinct_residues, static_cast<double>(g.delta_gcd) * ns_per_tick);
+        "tsc_sweep_samples,%llu\ntsc_sweep_distinct_delta_values,%llu\ntsc_quantum_ticks,%llu\ntsc_quantum_share,%.4f\n"
+        "tsc_quantum_ns,%.3f\n",
+        (unsigned long long)g.samples, g.zero_delta_fraction, (unsigned long long)g.min_nonzero_delta, (unsigned long long)g.sweep_samples,
+        (unsigned long long)g.sweep_distinct, (unsigned long long)g.quantum, g.quantum_share, static_cast<double>(g.quantum) * ns_per_tick);
     for (int k = 0; k < 4; ++k)
       std::printf("tsc_common_delta_%d_ticks,%llu\ntsc_common_delta_%d_count,%llu\n", k + 1, (unsigned long long)g.top_delta[k], k + 1,
                   (unsigned long long)g.top_count[k]);

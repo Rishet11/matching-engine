@@ -165,50 +165,80 @@ inline CpuTimes read_cpu_times(int cpu) {
 }
 
 // ---- how finely does the TSC tick on this machine? ----
-// Back-to-back unfenced rdtsc reads: if the counter is exposed to the guest in coarse steps, the
-// deltas are all multiples of that step and the raw values share one residue. All numbers are in
-// ticks; ns = ticks * ns_per_tick.
+// Two questions are kept apart, because back-to-back rdtsc reads cannot answer the second one on their own
+// (consecutive reads are at least one rdtsc latency apart, whatever the counter's resolution is):
+//  1. back-to-back reads: how far apart are consecutive unfenced reads (zero deltas? smallest delta? typical deltas?);
+//  2. sweep: two reads separated by k = 0..199 empty loop iterations (0 to ~100 ns of work). If the counter
+//     advances one tick at a time the deltas spread over every integer; if it advances in steps of q ticks, nearly
+//     all deltas are exact multiples of q. `quantum` is the largest m <= 100 for which >= 90 % of the sweep's
+//     deltas are exact multiples of m (1 means no stepping was found).
+// All numbers are in ticks; ns = ticks * ns_per_tick.
 struct TscGranularity {
   std::uint64_t samples = 0;
-  double zero_delta_fraction = 0;        // consecutive reads that returned the same value
-  std::uint64_t min_nonzero_delta = 0;   // smallest observed step of the counter
-  std::uint64_t delta_gcd = 0;           // gcd of all deltas < 100000 ticks (the quantum, if the counter is stepped)
-  std::uint64_t distinct_residues = 0;   // distinct values of (tsc mod delta_gcd) seen (1 = perfectly stepped)
-  std::uint64_t top_delta[4] = {0, 0, 0, 0};
+  double zero_delta_fraction = 0;       // consecutive reads that returned the same value
+  std::uint64_t min_nonzero_delta = 0;  // smallest observed back-to-back delta
+  std::uint64_t top_delta[4] = {0, 0, 0, 0};  // most common back-to-back deltas and how often they occurred
   std::uint64_t top_count[4] = {0, 0, 0, 0};
+  std::uint64_t sweep_samples = 0;
+  std::uint64_t sweep_distinct = 0;   // distinct delta values (< 4096 ticks) that make up >= 0.1 % of the sweep
+  std::uint64_t quantum = 1;          // see above
+  double quantum_share = 0;           // share of sweep deltas that are exact multiples of `quantum`
 };
 inline TscGranularity measure_tsc_granularity(int n = 2000000) {
   TscGranularity g;
-  std::vector<std::uint32_t> counts(256, 0u);
-  std::vector<std::uint64_t> raw(static_cast<std::size_t>(n));
-  for (int i = 0; i < n; ++i) raw[static_cast<std::size_t>(i)] = tsc_now();
-  std::uint64_t gcd = 0, zeros = 0, min_nz = ~0ull;
-  for (std::size_t i = 1; i < raw.size(); ++i) {
-    const std::uint64_t d = raw[i] - raw[i - 1];
-    if (d == 0) {
-      ++zeros;
-      continue;
+  // 1. back-to-back
+  {
+    std::vector<std::uint32_t> counts(256, 0u);
+    std::vector<std::uint64_t> raw(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i) raw[static_cast<std::size_t>(i)] = tsc_now();
+    std::uint64_t zeros = 0, min_nz = ~0ull;
+    for (std::size_t i = 1; i < raw.size(); ++i) {
+      const std::uint64_t d = raw[i] - raw[i - 1];
+      if (d == 0) {
+        ++zeros;
+        continue;
+      }
+      min_nz = std::min(min_nz, d);
+      if (d < counts.size()) ++counts[d];
     }
-    if (d < 100000) gcd = std::gcd(gcd, d);
-    min_nz = std::min(min_nz, d);
-    if (d < counts.size()) ++counts[d];
+    g.samples = raw.size() - 1;
+    g.zero_delta_fraction = static_cast<double>(zeros) / static_cast<double>(g.samples);
+    g.min_nonzero_delta = min_nz == ~0ull ? 0 : min_nz;
+    for (int k = 0; k < 4; ++k) {
+      std::size_t best = 0;
+      for (std::size_t d = 1; d < counts.size(); ++d)
+        if (counts[d] > counts[best]) best = d;
+      g.top_delta[k] = best;
+      g.top_count[k] = counts[best];
+      counts[best] = 0;
+    }
   }
-  g.samples = raw.size() - 1;
-  g.zero_delta_fraction = static_cast<double>(zeros) / static_cast<double>(g.samples);
-  g.min_nonzero_delta = min_nz == ~0ull ? 0 : min_nz;
-  g.delta_gcd = gcd;
-  if (gcd > 0) {
-    std::vector<char> seen(static_cast<std::size_t>(std::min<std::uint64_t>(gcd, 1u << 20)), 0);
-    for (auto v : raw) seen[static_cast<std::size_t>(v % seen.size())] = 1;
-    for (char c : seen) g.distinct_residues += c;
-  }
-  for (int k = 0; k < 4; ++k) {
-    std::size_t best = 0;
+  // 2. sweep over 0..199 empty loop iterations between the two reads
+  {
+    std::vector<std::uint32_t> counts(4096, 0u);
+    std::uint64_t used = 0;
+    for (int i = 0; i < n; ++i) {
+      const int spin = i % 200;
+      const std::uint64_t t0 = tsc_now();
+      for (int j = 0; j < spin; ++j) asm volatile("" ::: "memory");
+      const std::uint64_t d = tsc_now() - t0;
+      if (d > 0 && d < counts.size()) {
+        ++counts[d];
+        ++used;
+      }
+    }
+    g.sweep_samples = used;
     for (std::size_t d = 1; d < counts.size(); ++d)
-      if (counts[d] > counts[best]) best = d;
-    g.top_delta[k] = best;
-    g.top_count[k] = counts[best];
-    counts[best] = 0;
+      if (static_cast<double>(counts[d]) >= 0.001 * static_cast<double>(used)) ++g.sweep_distinct;
+    for (std::uint64_t m = 1; m <= 100; ++m) {
+      std::uint64_t mult = 0;
+      for (std::size_t d = m; d < counts.size(); d += m) mult += counts[d];
+      const double share = used ? static_cast<double>(mult) / static_cast<double>(used) : 0.0;
+      if (share >= 0.9) {
+        g.quantum = m;
+        g.quantum_share = share;
+      }
+    }
   }
   return g;
 }
