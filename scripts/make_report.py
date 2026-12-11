@@ -501,6 +501,31 @@ def main():
                      + ("; the SPSC ring tests are TSan-clean" if tsan_ok else "")])
     if head:
         tables["headline"] = md_table(["", "Result"], head, ["l", "l"])
+    # short version of the headline for the top of README.md (same sources, fewer words)
+    glance = []
+    if ln and lw:
+        glance.append(["Latency per order, narrow stream (p50 / p99 / p99.9)",
+                       f"**{ln['p50_ns']['median']:.0f} / {ln['p99_ns']['median']:.0f} / {ln['p99.9_ns']['median']:.0f} ns**"])
+        glance.append(["Latency per order, wide stream (p50 / p99 / p99.9)",
+                       f"**{lw['p50_ns']['median']:.0f} / {lw['p99_ns']['median']:.0f} / {lw['p99.9_ns']['median']:.0f} ns**"])
+    if ("narrow", "E") in tput and ("wide", "E") in tput:
+        glance.append(["Throughput, narrow / wide", f"**{tput[('narrow', 'E')]['median'] / 1e6:.1f} / {tput[('wide', 'E')]['median'] / 1e6:.1f} M orders/s**"])
+    if sp.get("narrow") and sp.get("wide"):
+        glance.append(["Speed-up over the naive reference engine, narrow / wide",
+                       f"**{sp['narrow']:.1f}x / {sp['wide']:.1f}x** (the >= 10x target is {'met' if min(sp['narrow'], sp['wide']) >= 10 else 'NOT met'})"])
+    if ("narrow", "E") in allocs and ("wide", "E") in allocs:
+        glance.append(["Heap allocations on the hot path, narrow / wide",
+                       f"**{allocs[('narrow', 'E')]['allocations']} / {allocs[('wide', 'E')]['allocations']}** (counted with a replaced `operator new`)"])
+    if fdE:
+        glance.append([f"NASDAQ ITCH 5.0 full-day replay ({fdE['messages']:,} messages)",
+                       f"**{fdE['msgs_per_sec_parse_book'] / 1e6:.2f} M msg/s** (parse + book)"])
+    if ccf:
+        glance.append(["ITCH book vs an independent Python parser, whole day",
+                       f"**{ccf['snapshot_mismatches'] + len(ccf['count_mismatches'])} mismatches** at {ccf['checkpoints_compared']} checkpoints"])
+    if glance:
+        tables["glance"] = (md_table(["", "Result"], glance, ["l", "l"]) +
+                            f"\n\nMachine: AMD EPYC 7003 cloud VM (8 vCPU, KVM), matching thread pinned to one vCPU. Latencies are service "
+                            f"time per order, quantised to ~{quantum:.0f} ns, and include ~{oh30:.0f} ns of timer cost (measured, not subtracted).")
     if ln and lw and tput and sp:
         itch_txt = (f"replays a full {fdE['messages'] / 1e6:.1f}M-message NASDAQ ITCH 5.0 day at {fdE['msgs_per_sec_parse_book'] / 1e6:.2f} M msg/s (parse + book) with "
                     f"{ccf['snapshot_mismatches'] + len(ccf['count_mismatches'])} mismatches at {ccf['checkpoints_compared']} checkpoints across the full day "
